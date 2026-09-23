@@ -3,7 +3,11 @@ The goal of this folder is to compare the [Mitsuba 3](https://mitsuba.readthedoc
 
 ### Content of this README:
 
-... Table of contents ...
+- [Project context](#project-context)
+- [File structure](#file-structure)
+- [Dependencies](#dependencies)
+    - [Optiland environment](#optiland-environment)
+    - [Mitsuba environment](#mitsuba-environment)
 
 
 ## Project context
@@ -22,6 +26,13 @@ Having to expand an existing ray-tracer is no problem. The goal of this folder i
 - How challenging will the expansion of the simulation be? For example, adding an approximation of diffraction
 
 ## File structure
+This repository contains the following folder:
+- comparison_raytracers/
+- psf_simulation/
+
+The first folder "comparison_raytracers" contains 4 folders containing notebooks in which the ray tracers Optiland and Mitsuba 3 are explored. In these folders, different aspects of the ray tracer are explored, like: creating an optical setup or scene, rendering an image from a scene, applying a phase mask to light, etc. For these notebooks two different environments are used to prevent conflicts in the dependencies.
+
+The second folder "psf_simulation" contains code that uses Optiland to compute the point-spread-function (PSF) for a specific optical setup.
 
 ## Dependencies
 The files in this folder have been written and tested on a Windows 11 OS in Visual Studio Code with the following packages. To prevent compatbility problems, separate environments are being used for running Optiland and Mitsuba. Hence, different notebooks for the Optiland and Mitsuba tests. These environments are managed through anaconda.
