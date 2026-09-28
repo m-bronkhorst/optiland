@@ -1,4 +1,4 @@
-from optiland import optic, psf
+from optiland import analysis, optic, psf, wavefront
 from optiland.materials import IdealMaterial
 from dataclasses import dataclass
 import numpy as np
@@ -7,7 +7,21 @@ import matplotlib.pyplot as plt
 
 @dataclass
 class InputParams:
-    """Configuration values for the optical simulation."""
+    """Configuration values for the optical simulation.
+
+    Parameters:
+        objective_NA (float): Numerical aperture of the objective lens.
+        objective_diameter (float): Diameter of the objective lens in millimeters.
+        magnification (float): Lateral magnification of the objective.
+        wavelength (float): Wavelength of the illumination in micrometers.
+        coverslip_thickness (float): Thickness of the coverslip in millimeters.
+        coverslip_IOR (float): Refractive index of the coverslip.
+        microbead_diameter (float): Diameter of the microbead in millimeters.
+        immersion_IOR (float): Refractive index of the immersion medium (e.g., water).
+        coverslip_presence (bool): Whether a coverslip is present in the optical path.
+        second_lens_IOR (float): Refractive index of the second lens element.
+        dist_lenses (float): Distance between the objective and the second lens in millimeters.
+    """
 
     # Microscope objective parameters
     objective_NA: float = 0.82  # Numerical aperture of the objective lens
@@ -18,7 +32,7 @@ class InputParams:
     coverslip_thickness: float = 0.17  # Thickness of the coverslip in millimeters
     coverslip_IOR: float = 1.515  # Index of refraction of the coverslip
     microbead_diameter: float = 0.01  # Diameter of the microbead in millimeters
-    medium_IOR: float = 1.33  # Index of refraction of the medium (water)
+    immersion_IOR: float = 1.33  # Index of refraction of the medium (water)
     coverslip_presence: bool = False  # Whether the coverslip is present or not
     # Second lens parameters
     second_lens_IOR: float = 1.0  # Index of refraction of the second lens
@@ -36,14 +50,12 @@ def _compute_focal_length(params: InputParams) -> float:
     Parameters:
     - objective_NA: Numerical aperture of the objective lens.
     - objective_diameter: Diameter of the objective lens in millimeters.
-    - medium_IOR: Index of refraction of the medium (e.g., water).
+    - immersion_IOR: Index of refraction of the immersion medium (e.g., water).
 
     Returns:
     - Focal length of the objective lens in millimeters.
     """
-    return params.objective_diameter / (
-        2 * np.tan(np.arcsin(params.objective_NA / params.medium_IOR))
-    )
+    return params.objective_diameter * params.immersion_IOR / (2 * params.objective_NA)
 
 
 def create_optical_setup(
@@ -61,7 +73,7 @@ def create_optical_setup(
     objective_diameter = params.objective_diameter
     magnification = params.magnification
     wavelength = params.wavelength
-    medium_IOR = params.medium_IOR
+    immersion_IOR = params.immersion_IOR
     second_lens_IOR = params.second_lens_IOR
     dist_lenses = params.dist_lenses
 
@@ -70,8 +82,8 @@ def create_optical_setup(
         params=params
     )  # Focal length of the objective lens in millimeters
 
-    f1 = f_objective
-    f2 = f_objective * magnification
+    f1 = f_objective / magnification
+    f2 = f_objective
 
     print("[i]: Objective focal length: {:.2f} mm".format(f_objective))
     print("[i]: First lens focal length: {:.2f} mm".format(f1))
@@ -86,15 +98,17 @@ def create_optical_setup(
     # system.fields.add(y=5)
 
     system.set_aperture(
-        aperture_type="EPD", value=objective_diameter
+        aperture_type="EPD",
+        value=params.objective_diameter
+        / magnification,  # Since f1 is scaled with 1/magnification, the aperture should also be scaled accordingly
     )  # Set the aperture to the entrance pupil diameter
 
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        thickness=f1 * medium_IOR,
+        thickness=f1 * params.immersion_IOR,
         material=IdealMaterial(
-            n=medium_IOR
+            n=params.immersion_IOR
         ),  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
     )  # Starting point
 
@@ -112,7 +126,7 @@ def create_optical_setup(
         surface_type="paraxial",
         f=f2,
         thickness=f2
-        * second_lens_IOR,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        * params.immersion_IOR,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
         material=IdealMaterial(n=second_lens_IOR),
     )  # Second lens
 
@@ -124,8 +138,9 @@ def create_optical_setup(
 if __name__ == "__main__":
     # Initialize input parameters
     params = InputParams()
-    params.magnification = 5
-    params.second_lens_IOR = 1.33  # Index of refraction of the second lens
+    params.magnification = 25
+    params.second_lens_IOR = 1.0  # Index of refraction of the second lens
+    params.immersion_IOR = 1.0  # Index of refraction of the immersion medium (water)
     print(params)
 
     # Create the optical setup
@@ -136,13 +151,26 @@ if __name__ == "__main__":
     optical_setup.draw()
     plt.show()
 
+    # Inspect wavefront error via ray fan
+    rayfan = analysis.RayFan(
+        optical_setup,
+        wavelengths=[params.wavelength],
+        fields=(0, 0),
+    )
+    rayfan.view()
+    plt.show()
+
+    opd_fan = wavefront.OPD(optical_setup, wavelength=params.wavelength, field=(0, 0))
+    opd_fan.view()
+    plt.show()
+
     # Compute the PSF
     psf_setup = psf.FFTPSF(
         optical_setup,
         field=(0, 0),
         wavelength=params.wavelength,
-        num_rays=500,
-        grid_size=10000,
+        num_rays=256,
+        grid_size=2048,
     )
     print(f"Strehl ratio: {psf_setup.strehl_ratio():.5f}")
     psf_setup.view(projection="2d")
