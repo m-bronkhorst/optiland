@@ -91,7 +91,11 @@ def create_optical_setup(
 
     # Build the optical setup with surfaces
     system.surfaces.add(
-        index=0, thickness=f1 * medium_IOR, material=IdealMaterial(n=medium_IOR)
+        index=0,
+        thickness=f1 * medium_IOR,
+        material=IdealMaterial(
+            n=medium_IOR
+        ),  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
     )  # Starting point
 
     system.surfaces.add(
@@ -107,7 +111,8 @@ def create_optical_setup(
         index=2,
         surface_type="paraxial",
         f=f2,
-        thickness=f2 * second_lens_IOR,
+        thickness=f2
+        * second_lens_IOR,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
         material=IdealMaterial(n=second_lens_IOR),
     )  # Second lens
 
