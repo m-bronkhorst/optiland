@@ -99,23 +99,22 @@ def create_optical_setup(
 
     system.set_aperture(
         aperture_type="EPD",
-        value=params.objective_diameter
+        value=objective_diameter
         / magnification,  # Since f1 is scaled with 1/magnification, the aperture should also be scaled accordingly
     )  # Set the aperture to the entrance pupil diameter
 
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        thickness=f1 * params.immersion_IOR,
-        material=IdealMaterial(
-            n=params.immersion_IOR
-        ),  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        thickness=f1,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        material=IdealMaterial(n=immersion_IOR),
     )  # Starting point
 
     system.surfaces.add(
         index=1,
         surface_type="paraxial",
-        f=f1,
+        f=f1
+        / immersion_IOR,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
         thickness=dist_lenses,  # This is arbitrary since the light is collimated between the two lenses
         is_stop=True,
         material=IdealMaterial(n=second_lens_IOR),
@@ -124,9 +123,9 @@ def create_optical_setup(
     system.surfaces.add(
         index=2,
         surface_type="paraxial",
-        f=f2,
-        thickness=f2
-        * params.immersion_IOR,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        f=f2
+        / second_lens_IOR,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        thickness=f2,
         material=IdealMaterial(n=second_lens_IOR),
     )  # Second lens
 
@@ -138,6 +137,7 @@ def create_optical_setup(
 if __name__ == "__main__":
     # Initialize input parameters
     params = InputParams()
+    params.wavelength = 882e-3  # Wavelength in micrometers
     params.magnification = 25
     params.second_lens_IOR = 1.0  # Index of refraction of the second lens
     params.immersion_IOR = 1.0  # Index of refraction of the immersion medium (water)
