@@ -1,8 +1,15 @@
-from optiland import analysis, optic, psf, wavefront
+from optiland import analysis, optic, psf, wavefront, rays
 from optiland.materials import IdealMaterial
+from optiland.samples.objectives import ObjectiveUS008879901
+
 from dataclasses import dataclass
 import numpy as np
 import matplotlib.pyplot as plt
+
+# Test Optiland installation
+import optiland
+
+print(f"Optiland file location: {optiland.__file__} \n")
 
 
 @dataclass
@@ -41,7 +48,67 @@ class InputParams:
     )
 
 
-# Input parameters
+# Helper functions
+def view_complex_data(
+    data, title=None, show_magnitude: bool = False, normalize: bool = False
+):
+    """
+    Visualize the real and imaginary components of complex data.
+
+    Parameters:
+    - data: Complex data to visualize (e.g., pupil function or PSF field).
+    - title: Optional title for the plot.
+    """
+    if title is not None:
+        assert isinstance(
+            title, str
+        ), "Title must be a string, but the provided title is a {}.".format(
+            type(title).__name__
+        )
+
+    # Assert that the data has a 2D shape
+    assert (
+        np.ndim(data) == 2
+    ), "Data must be a 2D array, but the provided data is a {}D array.".format(
+        np.ndim(data)
+    )
+
+    subplot_count = 3 if show_magnitude else 2
+    figure, axes = plt.subplots(1, subplot_count, figsize=(6 * subplot_count, 5))
+    cmap_str = "viridis"
+
+    # Plot real component of the data
+    real_plot = axes[0].imshow(np.real(data), cmap=cmap_str, origin="lower")
+    figure.colorbar(real_plot, ax=axes[0], label="Real component")
+    axes[0].set_xlabel("X index")
+    axes[0].set_ylabel("Y index")
+    axes[0].set_title("Real component")
+
+    # Plot imaginary component of the data
+    imaginary_plot = axes[1].imshow(np.imag(data), cmap=cmap_str, origin="lower")
+    figure.colorbar(imaginary_plot, ax=axes[1], label="Imaginary component")
+    axes[1].set_xlabel("X index")
+    axes[1].set_ylabel("Y index")
+    axes[1].set_title("Imaginary component")
+
+    if show_magnitude:
+        magnitude = np.real(data * np.conj(data))
+        if normalize:
+            magnitude = magnitude / np.max(np.abs(magnitude))  # Normalize to percentage
+        magnitude_plot = axes[2].imshow(magnitude, cmap=cmap_str, origin="lower")
+        figure.colorbar(magnitude_plot, ax=axes[2], label="Absolute magnitude")
+        axes[2].set_xlabel("X index")
+        axes[2].set_ylabel("Y index")
+        axes[2].set_title("Absolute magnitude")
+
+    # Add a super title if provided
+    if title is not None:
+        figure.suptitle(title)
+
+    plt.tight_layout(rect=(0, 0, 1, 0.95) if title is not None else None)
+    plt.show()
+
+
 def _compute_focal_length(params: InputParams) -> float:
     """
     Compute the focal length of the objective lens based on its numerical aperture (NA),
@@ -58,6 +125,7 @@ def _compute_focal_length(params: InputParams) -> float:
     return params.objective_diameter * params.immersion_IOR / (2 * params.objective_NA)
 
 
+# FUnctions that create different optical setups
 def create_optical_setup(
     params: InputParams = InputParams(),
 ):
@@ -134,6 +202,37 @@ def create_optical_setup(
     return system
 
 
+def compare_psf_to_pupil(psf: psf.FFTPSF, show_magnitude: bool = False):
+    """
+    Compare the complex pupil function of the optical system with the inverse Fourier transform of the  complex PSF field.
+    It assumes a monochromatic setup.
+
+    Parameters:
+    - psf: The computed PSF (FFTPSF object).
+
+    Returns:
+    - difference: The difference between the pupil function and the inverse Fourier transform of the PSF.
+    """
+    assert (
+        psf.numrays == psf.gird_size
+    ), "This function only works when num_rays equals grid_size. TODO: make it work for other cases."
+
+    psf_field = psf.psf_field
+    # ift_psf_field = np.fft.fftshift(np.fft.ifft2(psf_field))
+    ift_psf_field = np.fft.ifft2(psf_field)
+
+    # Determine the difference between the pupil function and the inverse Fourier transform of the PSF
+    difference = psf.pupils[0] - ift_psf_field
+
+    view_complex_data(
+        difference,
+        title="Difference between pupil function and inverse Fourier transform of PSF",
+        show_magnitude=show_magnitude,
+    )
+
+    return difference
+
+
 if __name__ == "__main__":
     # Initialize input parameters
     params = InputParams()
@@ -141,37 +240,52 @@ if __name__ == "__main__":
     params.magnification = 25
     params.second_lens_IOR = 1.0  # Index of refraction of the second lens
     params.immersion_IOR = 1.0  # Index of refraction of the immersion medium (water)
-    print(params)
 
     # Create the optical setup
-    optical_setup = create_optical_setup(params=params)
+    optical_setup = create_optical_setup(
+        params=params
+    )  # NOTE: does not work with polarization
+    # optical_setup = ObjectiveUS008879901()
     optical_setup.info()
 
+    # Add polarization to test vectorial Huygens
+    state = rays.PolarizationState(is_polarized=False)
+    optical_setup.updater.set_polarization(state)
+
     # View setup
-    optical_setup.draw()
-    plt.show()
+    # optical_setup.draw()
+    # plt.show()
 
     # Inspect wavefront error via ray fan
-    rayfan = analysis.RayFan(
-        optical_setup,
-        wavelengths=[params.wavelength],
-        fields=(0, 0),
-    )
-    rayfan.view()
-    plt.show()
+    # rayfan = analysis.RayFan(
+    #     optical_setup,
+    #     wavelengths=[params.wavelength],
+    #     fields=(0, 0),
+    # )
+    # rayfan.view()
+    # plt.show()
 
-    opd_fan = wavefront.OPD(optical_setup, wavelength=params.wavelength, field=(0, 0))
-    opd_fan.view()
-    plt.show()
+    # opd_fan = wavefront.OPD(optical_setup, wavelength=params.wavelength, field=(0, 0))
+    # opd_fan.view()
+    # plt.show()
 
     # Compute the PSF
-    psf_setup = psf.FFTPSF(
+    psf_setup = psf.HuygensPSF(
         optical_setup,
         field=(0, 0),
         wavelength=params.wavelength,
-        num_rays=256,
-        grid_size=2048,
+        num_rays=25,
+        grid_size=100,
     )
     print(f"Strehl ratio: {psf_setup.strehl_ratio():.5f}")
     psf_setup.view(projection="2d")
     plt.show()
+
+    view_complex_data(
+        psf_setup.psf_field, title="PSF Field", show_magnitude=True, normalize=True
+    )
+    view_complex_data(
+        psf_setup.pupils[0], title="Pupil Field", show_magnitude=True, normalize=False
+    )
+
+    # difference = compare_psf_to_pupil(psf=psf_setup, show_magnitude=True)
