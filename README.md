@@ -43,7 +43,7 @@ Note to self: named `optilandTest` on my machine. For the installation of Optila
 - `Optiland` 0.6.1
 - `Numpy` 3.6.3
 - `Matplotlib` 3.11.1
-- `Torch` 2.13.0+cu132 (depends on the machine as well) 
+- `Torch` 2.13.0+cu132 (depends on the machine and OS) 
 - `tqdm` 4.70.0
 
 Mitsuba environment
