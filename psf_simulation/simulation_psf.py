@@ -49,15 +49,15 @@ class InputParams:
 
 
 # Helper functions
-def view_complex_data(
-    data, title=None, show_magnitude: bool = False, normalize: bool = False
-):
+def view_complex_data(data, title=None, plot_ampl_phase=False):
     """
-    Visualize the real and imaginary components of complex data.
+    Visualize complex data.
 
     Parameters:
-    - data: Complex data to visualize (e.g., pupil function or PSF field).
-    - title: Optional title for the plot.
+    - data (2D array): Complex data to visualize (e.g., pupil function or PSF field).
+    - title (str): Optional title for the plot.
+    - plot_ampl_phase (bool): If False, plot real, imaginary and absolute magnitude.
+      If True, plot amplitude and phase.
     """
     if title is not None:
         assert isinstance(
@@ -66,15 +66,44 @@ def view_complex_data(
             type(title).__name__
         )
 
-    # Assert that the data has a 2D shape
     assert (
         np.ndim(data) == 2
     ), "Data must be a 2D array, but the provided data is a {}D array.".format(
         np.ndim(data)
     )
 
-    subplot_count = 3 if show_magnitude else 2
-    figure, axes = plt.subplots(1, subplot_count, figsize=(6 * subplot_count, 5))
+    if plot_ampl_phase:
+        figure, axes = plt.subplots(1, 2, figsize=(12, 5))
+
+        amplitude_plot = axes[0].imshow(np.abs(data), cmap="viridis", origin="lower")
+        figure.colorbar(amplitude_plot, ax=axes[0], label="Amplitude")
+        axes[0].set_xlabel("X index")
+        axes[0].set_ylabel("Y index")
+        axes[0].set_title("Amplitude")
+
+        wrapped_phase = np.angle(data)
+        # wrapped_phase = np.mod(np.angle(data), 2 * np.pi)
+        phase_plot = axes[1].imshow(
+            wrapped_phase, cmap="viridis", origin="lower", vmin=0, vmax=2 * np.pi
+        )
+        phase_colorbar = figure.colorbar(
+            phase_plot, ax=axes[1], label="Phase (radians)"
+        )
+        phase_colorbar.set_ticks(
+            [0, 2 * np.pi],
+            labels=["0", r"$2\pi$"],
+        )
+        axes[1].set_xlabel("X index")
+        axes[1].set_ylabel("Y index")
+        axes[1].set_title("Phase")
+
+        if title is not None:
+            figure.suptitle(title)
+        plt.tight_layout(rect=(0, 0, 1, 0.95) if title is not None else None)
+        plt.show()
+        return
+
+    figure, axes = plt.subplots(1, 3, figsize=(6 * 3, 5))
     cmap_str = "viridis"
 
     # Plot real component of the data
@@ -91,15 +120,13 @@ def view_complex_data(
     axes[1].set_ylabel("Y index")
     axes[1].set_title("Imaginary component")
 
-    if show_magnitude:
-        magnitude = np.real(data * np.conj(data))
-        if normalize:
-            magnitude = magnitude / np.max(np.abs(magnitude))  # Normalize to percentage
-        magnitude_plot = axes[2].imshow(magnitude, cmap=cmap_str, origin="lower")
-        figure.colorbar(magnitude_plot, ax=axes[2], label="Absolute magnitude")
-        axes[2].set_xlabel("X index")
-        axes[2].set_ylabel("Y index")
-        axes[2].set_title("Absolute magnitude")
+    # Plot absolute magnitude of the data
+    magnitude = np.real(data * np.conj(data))
+    magnitude_plot = axes[2].imshow(magnitude, cmap=cmap_str, origin="lower")
+    figure.colorbar(magnitude_plot, ax=axes[2], label="Absolute magnitude")
+    axes[2].set_xlabel("X index")
+    axes[2].set_ylabel("Y index")
+    axes[2].set_title("Absolute magnitude")
 
     # Add a super title if provided
     if title is not None:
@@ -249,8 +276,8 @@ if __name__ == "__main__":
     optical_setup.info()
 
     # Add polarization to test vectorial Huygens
-    state = rays.PolarizationState(is_polarized=False)
-    optical_setup.updater.set_polarization(state)
+    # state = rays.PolarizationState(is_polarized=False)
+    # optical_setup.updater.set_polarization(state)
 
     # View setup
     # optical_setup.draw()
@@ -270,7 +297,7 @@ if __name__ == "__main__":
     # plt.show()
 
     # Compute the PSF
-    psf_setup = psf.HuygensPSF(
+    psf_setup = psf.FFTPSF(
         optical_setup,
         field=(0, 0),
         wavelength=params.wavelength,
@@ -281,11 +308,20 @@ if __name__ == "__main__":
     psf_setup.view(projection="2d")
     plt.show()
 
+    norm_fac = psf_setup._get_normalization() / 100
+    norm_fac = np.sqrt(norm_fac)
+
     view_complex_data(
-        psf_setup.psf_field, title="PSF Field", show_magnitude=True, normalize=True
+        psf_setup.psf_field / norm_fac, title="PSF Field", plot_ampl_phase=True
     )
-    view_complex_data(
-        psf_setup.pupils[0], title="Pupil Field", show_magnitude=True, normalize=False
-    )
+    view_complex_data(psf_setup.pupils[0], title="Pupil Field", plot_ampl_phase=True)
+
+    diff_psfs = psf_setup.psf - (np.abs(psf_setup.psf_field / norm_fac)) ** 2
+
+    plt.figure()
+    plt.imshow(diff_psfs, cmap="viridis", origin="lower")
+    plt.colorbar(label="PSF difference")
+    plt.title("Difference between PSFs")
+    plt.show()
 
     # difference = compare_psf_to_pupil(psf=psf_setup, show_magnitude=True)
