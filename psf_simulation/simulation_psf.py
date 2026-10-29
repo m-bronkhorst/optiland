@@ -1,7 +1,7 @@
 from optiland import analysis, optic, psf, wavefront, rays
 from optiland.materials import IdealMaterial
 from optiland.samples.objectives import ObjectiveUS008879901
-from optiland.utils import globalize_coordinates
+from optiland.utils import globalize_coordinates, resolve_fields
 
 from dataclasses import dataclass
 import numpy as np
@@ -158,6 +158,14 @@ def _compute_objective_diameter(params: InputParams) -> float:
     Returns:
     - Diameter of the objective lens in millimeters.
     """
+
+    assert (
+        params.objective_NA <= params.immersion_IOR
+    ), "Objective NA must be less than or equal to the immersion medium's index of "
+    "refraction. Current values: objective_NA = {}, immersion_IOR = {}".format(
+        params.objective_NA, params.immersion_IOR
+    )
+
     # return params.objective_diameter * params.immersion_IOR / (2 * params.objective_NA)
     return (
         2
@@ -289,7 +297,7 @@ def create_optical_setup(
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        thickness=f1,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        thickness=f1,
         material=IdealMaterial(n=immersion_IOR),
     )  # Starting point
 
@@ -368,7 +376,9 @@ def create_single_abbe_lens(
         material=IdealMaterial(n=second_lens_IOR),
     )  # Objective lens
 
-    system.surfaces.add(index=2, radius=np.inf)
+    system.surfaces.add(
+        index=2, radius=np.inf, material=IdealMaterial(n=second_lens_IOR)
+    )
 
     return system
 
@@ -417,14 +427,14 @@ def create_double_abbe_lens(
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        thickness=f1,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        thickness=f1,
         material=IdealMaterial(n=immersion_IOR),
     )  # Starting point
 
     system.surfaces.add(
         index=1,
         surface_type="abbe_lens",
-        f=f1,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        f=f1,
         thickness=f1 + f2,
         is_stop=True,
         material=IdealMaterial(n=second_lens_IOR),
@@ -433,17 +443,19 @@ def create_double_abbe_lens(
     system.surfaces.add(
         index=2,
         surface_type="abbe_lens",
-        f=f2,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        f=f2,
         thickness=f2,
         material=IdealMaterial(n=second_lens_IOR),
     )  # Second lens
 
-    system.surfaces.add(index=3, radius=np.inf)
+    system.surfaces.add(
+        index=3, radius=np.inf, material=IdealMaterial(n=second_lens_IOR)
+    )
 
     return system
 
 
-def test_collimated(n1, n2):
+def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
     """Test the pathlength of a collimated source and a single Abbe lens."""
     params = InputParams(
         objective_f=2.5,
@@ -467,10 +479,7 @@ def test_collimated(n1, n2):
     # Initialize light parameters
     system.wavelengths.add(wavelength)
 
-    # Create collimated beam with an angle of 0.5 degrees in the y-direction
-    beam_angle_x = 0.0
-    beam_angle_y = 5.0
-
+    # Create collimated beam with an angle
     system.fields.set_type(field_type="angle")
     system.fields.add(x=beam_angle_x, y=beam_angle_y)
 
@@ -480,14 +489,15 @@ def test_collimated(n1, n2):
     )  # Set the aperture to the entrance pupil diameter
 
     # Build the optical setup with surfaces
+    # Plane perpendicular to z-axis with collimated beam
     system.surfaces.add(
         index=0,
         radius=np.inf,
         thickness=np.inf,
-        # thickness=f_objective,
         material=IdealMaterial(n=immersion_IOR),
-    )  # Starting point
+    )
 
+    # Abbe lens
     system.surfaces.add(
         index=1,
         surface_type="abbe_lens",
@@ -495,19 +505,46 @@ def test_collimated(n1, n2):
         thickness=f_objective,
         is_stop=True,
         material=IdealMaterial(n=behind_lens_IOR),
-    )  # Objective lens
+    )
 
-    system.surfaces.add(index=2, radius=np.inf)  # Screen
+    # Screen
+    system.surfaces.add(
+        index=2, radius=np.inf, material=IdealMaterial(n=behind_lens_IOR)
+    )
 
     # Uncomment when debugging
-    # system.draw()
+    # system.draw(xlim=(-f_objective * 2.5, f_objective * 2.5), num_rays=5)
 
-    # Define the trace sequence (source -> screen)
-    frwrd_seq = system.add_sequence("forward", steps=[0, 1, 2])
+    # Determine the field coordinates for the rays at the object plane (source)
+    field = resolve_fields(system, "all")
+    field = field[0].coord
 
-    # Trace the two sequences
-    frwrd_trace = frwrd_seq.trace(Hx=0, Hy=0, wavelength=wavelength)
-    (
+    # Trace rays through system (source -> screen)
+    frwrd_trace = system.trace(
+        Hx=field[0], Hy=field[1], wavelength=wavelength, retain_launch=True
+    )
+
+    # Determine the starting positions and directions of the rays for OPL correction
+    rays_start = frwrd_trace._launch_state
+
+    # Determine the starting position at the front focal plane
+    r0 = np.array(
+        [
+            rays_start.x
+            - rays_start.L * (f_objective + rays_start.z) / (np.abs(rays_start.N)),
+            rays_start.y
+            - rays_start.M * (f_objective + rays_start.z) / (np.abs(rays_start.N)),
+        ]
+    )
+
+    # Correct the OPL, since the rays are launched from a plane perpendicular to the optical axis,
+    # the OPL should be the same for all rays if the starting plane is perpendicular to the beam direction
+    k0 = np.array([rays_start.L, rays_start.M])
+    opl_correction = n1 * np.sum(k0 * r0, axis=0)
+
+    frwrd_trace.opd = frwrd_trace.opd + opl_correction
+
+    (  # Extract data from traced rays
         trace_pos_x,
         trace_pos_y,
         trace_pos_z,
@@ -517,55 +554,62 @@ def test_collimated(n1, n2):
         trace_opl,
     ) = _extract_data_from_trace(frwrd_trace)
 
-    # Convert the ray positions to global coordinates TODO get it working
-    # ref_surface = system.surfaces[
-    #     2
-    # ]  # Reference surface is the last surface in the sequence
-    # frwrd_pos_x, frwrd_pos_y, frwrd_pos_z = globalize_coordinates(
-    #     ref_surface, frwrd_pos_x, frwrd_pos_y, frwrd_pos_z
-    # )
-
-    print(f"Forward trace positions: {trace_pos_x}, {trace_pos_y}, {trace_pos_z}")
-
     # Uncomment the following when debugging
-    plt.figure()
-    plt.scatter(trace_pos_x, trace_pos_y)
-    plt.xlabel("x position (mm)")
-    plt.ylabel("y position (mm)")
-    plt.title("Forward trace ray positions at screen")
-    plt.grid(True)
-    plt.axis("equal")
-    plt.show()
+    # plt.figure()
+    # plt.scatter(trace_pos_x, trace_pos_y)
+    # plt.xlabel("x position (mm)")
+    # plt.ylabel("y position (mm)")
+    # plt.title("Forward trace ray positions at screen")
+    # plt.grid(True)
+    # plt.axis("equal")
+    # plt.show()
+
+    # Uncomment below when debugging
+    # print("Tests:\n")
+    # print(np.sin(np.deg2rad(beam_angle_y)) * (f_objective * n1))
+    # print(rays_start.M * (f_objective * n1))
+    # print(trace_pos_y)
+    # print(f"Positions: {trace_pos_x}, {trace_pos_y}")
+
+    # nan_indices = np.flatnonzero(np.isnan(trace_pos_y))
+    # if nan_indices.size:
+    #     print(f"NaNs in trace_pos_y at indices: {len(nan_indices)}")
+    # else:
+    #     print("No NaNs in trace_pos_y")
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
     assert (
-        np.abs(np.std(trace_opl)) < error_threshold
+        np.max(np.abs(trace_opl - trace_opl[0])) < error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
         np.abs(np.std(trace_pos_x)) < error_threshold
         and np.abs(np.std(trace_pos_y)) < error_threshold
         and np.abs(np.std(trace_pos_z)) < error_threshold
     ), "Forward trace rays do not converge to a single point on the screen."
-    assert (
+    assert np.max(
         trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
         < error_threshold
-    ).all(), "Direction cosines do not sum to 1."
+    ), "Direction cosines do not sum to 1."
+    assert (
+        np.max(
+            np.abs(
+                (trace_pos_x) - (n1 * f_objective * np.sin(np.deg2rad(beam_angle_x)))
+            )
+        )
+        < error_threshold
+        and np.max(
+            np.abs(
+                (trace_pos_y) - (n1 * f_objective * np.sin(np.deg2rad(beam_angle_y)))
+            )
+        )
+        < error_threshold
+    ), "Forward trace rays do not converge to the expected position on the screen."
 
-    # TODO: somehow extract global lateral coordinates
-    # assert (
-    #     np.abs(
-    #         np.mean(trace_pos_x) - f_objective * n2 * np.sin(np.deg2rad(beam_angle_x))
-    #     )
-    #     < error_threshold
-    #     and np.abs(
-    #         np.mean(trace_pos_y) - f_objective * n2 * np.sin(np.deg2rad(beam_angle_y))
-    #     )
-    #     < error_threshold
-    # ), "Forward trace rays do not converge to the expected position on the screen."
+    print("Passed all tests for collimated source and single Abbe lens.")
 
 
-def test_pointsource(n1, n2):
+def test_pointsource(n1, n2, height_x, height_y):
     """Test the pathlength of a collimated source and a single Abbe lens."""
     params = InputParams(
         objective_f=2.5,
@@ -590,7 +634,6 @@ def test_pointsource(n1, n2):
     system.wavelengths.add(wavelength)
 
     # Create point source at (x,y) = (0.1, 0.1) mm in object space
-    height_x, height_y = 0.1, 0.1
     system.fields.set_type(field_type="object_height")
     system.fields.add(x=height_x, y=height_y)
 
@@ -600,14 +643,15 @@ def test_pointsource(n1, n2):
     )  # Set the aperture to the entrance pupil diameter
 
     # Build the optical setup with surfaces
+    # Point source
     system.surfaces.add(
         index=0,
         radius=np.inf,
         thickness=f_objective,
-        # thickness=f_objective,
         material=IdealMaterial(n=immersion_IOR),
-    )  # Starting point
+    )
 
+    # Lens
     system.surfaces.add(
         index=1,
         surface_type="abbe_lens",
@@ -615,18 +659,58 @@ def test_pointsource(n1, n2):
         thickness=f_objective,
         is_stop=True,
         material=IdealMaterial(n=behind_lens_IOR),
-    )  # Objective lens
+    )
 
-    system.surfaces.add(index=2, radius=np.inf)  # Screen
+    # Screen
+    system.surfaces.add(
+        index=2, radius=np.inf, material=IdealMaterial(n=behind_lens_IOR)
+    )  # Screen
 
     # Uncomment when debugging
-    # system.draw()
+    # system.draw(xlim=(-f_objective * 2.5, f_objective * 2.5), num_rays=5)
 
-    # Trace through system (source -> screen)
-    frwrd_seq = system.add_sequence("forward", steps=[0, 1, 2])
+    # Determine the field coordinates for the rays at the object plane (source)
+    field = resolve_fields(system, "all")
+    field = field[0].coord
 
-    # Trace the two sequences
-    frwrd_trace = frwrd_seq.trace(Hx=0, Hy=0, wavelength=wavelength)
+    # Trace rays through system (source -> screen)
+    frwrd_trace = system.trace(
+        Hx=field[0], Hy=field[1], wavelength=wavelength, retain_launch=True
+    )
+    # Determine the starting positions and directions of the rays for the OPL correction
+    # rays_start = frwrd_trace._launch_state
+
+    # Correct the OPL, since the rays land on a screen perpendicular to the optical (z-)axis.
+    # The OPL should be the same for all rays if the screen is perpendicular to the outgoing beam direction
+    # r0 = np.array(
+    #     [
+    #         rays_start.x - rays_start.L * f_objective / (np.abs(rays_start.N)),
+    #         rays_start.y - rays_start.M * f_objective / (np.abs(rays_start.N)),
+    #     ]
+    # )
+    # k0 = np.array([rays_start.L, rays_start.M])
+    # opl_correction1 = n1 * np.sum(k0 * r0, axis=0)
+
+    r = np.array(
+        [
+            frwrd_trace.x + f_objective * frwrd_trace.L / (np.abs(frwrd_trace.N)),
+            frwrd_trace.y + f_objective * frwrd_trace.M / (np.abs(frwrd_trace.N)),
+        ]
+    )
+    k = np.array([frwrd_trace.L, frwrd_trace.M])
+    opl_correction2 = n2 * np.sum(k * r, axis=0)
+
+    # print(f"OPL: {frwrd_trace.opd}")
+
+    frwrd_trace.opd = frwrd_trace.opd - opl_correction2
+
+    # print(f"OPL correction 1: {opl_correction1}")
+    # print(f"OPL correction 2: {opl_correction2}")
+    # print(f"OPL new: {frwrd_trace.opd}")
+
+    # print(
+    #     f"Difference between OPL and correction difference: { (opl_correction1 + opl_correction2)}"
+    # )
 
     (
         trace_pos_x,
@@ -638,37 +722,40 @@ def test_pointsource(n1, n2):
         trace_opl,
     ) = _extract_data_from_trace(frwrd_trace)
 
-    print(f"Ray directions at screen: {trace_dir_x}, {trace_dir_y}, {trace_dir_z}")
+    # print(f"Ray directions at screen: {trace_dir_x}, {trace_dir_y}, {trace_dir_z}")
 
     # Uncomment the lines below when debugging
-    plt.figure()
-    plt.scatter(trace_dir_x, trace_dir_y)
-    plt.xlabel("x direction (mm)")
-    plt.ylabel("y direction (mm)")
-    plt.title("Ray directions at image")
-    plt.grid(True)
-    plt.axis("equal")
-    plt.show()
+    # plt.figure()
+    # plt.scatter(trace_dir_x, trace_dir_y)
+    # plt.xlabel("x direction (mm)")
+    # plt.ylabel("y direction (mm)")
+    # plt.title("Ray directions at image")
+    # plt.grid(True)
+    # plt.axis("equal")
+    # plt.show()
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
     assert (
-        np.abs(np.std(trace_opl)) < error_threshold
+        np.max(np.abs(trace_opl - trace_opl[0])) < error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
         np.abs(np.std(trace_dir_x)) < error_threshold
         and np.abs(np.std(trace_dir_y)) < error_threshold
         and np.abs(np.std(trace_dir_z)) < error_threshold
     ), "Forward trace rays do not have the same direction."
-    # assert (  # TODO: get global lateral directions
-    #     np.abs(np.mean(trace_dir_x) - height_x / (n2 * f_objective)) < error_threshold
-    #     and np.abs(np.mean(trace_dir_y) - height_y / (n2 * f_objective))
-    #     < error_threshold
-    # ), "Forward trace rays do not have the expected direction."
     assert (
-        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        np.max(np.abs(trace_dir_x - (-height_x / (n2 * f_objective)))) < error_threshold
+        and np.max(np.abs(trace_dir_y - (-height_y / (n2 * f_objective))))
         < error_threshold
-    ).all(), "Direction cosines do not sum to 1."
+    ), "Forward trace rays do not have the expected direction."
+    assert (
+        np.max(
+            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        )
+        < error_threshold
+    ), "Direction cosines do not sum to 1."
+    print("Passed all tests for point source and single Abbe lens.")
 
 
 def test_lens_law_positive(n1, n2):
@@ -693,8 +780,9 @@ def test_lens_law_positive(n1, n2):
     # Define object distance
     s1 = 2.6 * f_objective
     # Predicted image distance using the lens law
-    s2 = f_objective + (n2 * f_objective**2) / (s1 - f_objective)
-    # s2 = 1 / ((1 / f_objective) - (1 / s1))
+    # s2 = n2 * f_objective + (n1 * n2 * f_objective**2) / (s1 - n1 * f_objective)
+    s2 = f_objective + (n1 * n2 * f_objective**2) / (s1 - f_objective)
+    # Note: reduces to s2 = 1 / ((1 / f_objective) - (1 / s1)) if n1=n2=1
 
     # Create optical setup
     system = optic.Optic()
@@ -730,16 +818,19 @@ def test_lens_law_positive(n1, n2):
         material=IdealMaterial(n=second_lens_IOR),
     )  # Objective lens
 
-    system.surfaces.add(index=2, radius=np.inf)  # Screen
+    system.surfaces.add(
+        index=2, radius=np.inf, material=IdealMaterial(n=second_lens_IOR)
+    )  # Screen
 
     # Uncomment when debugging
     # system.draw()
 
-    # Define the trace sequence (source -> screen)
-    frwrd_seq = system.add_sequence("forward", steps=[0, 1, 2])
+    # Determine the field coordinates for the rays at the object plane (source)
+    field = resolve_fields(system, "all")
+    field = field[0].coord
 
     # Trace the two sequences
-    frwrd_trace = frwrd_seq.trace(Hx=0, Hy=0, wavelength=wavelength)
+    frwrd_trace = system.trace(Hx=field[0], Hy=field[1], wavelength=wavelength)
     (
         trace_pos_x,
         trace_pos_y,
@@ -765,9 +856,12 @@ def test_lens_law_positive(n1, n2):
         and np.abs(np.std(trace_pos_z)) < error_threshold_2
     ), "Forward trace rays do not converge to a single point on the screen."
     assert (
-        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        np.max(
+            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        )
         < error_threshold_3
-    ).all(), "Direction cosines do not sum to 1."
+    ), "Direction cosines do not sum to 1."
+    print("Passed all tests for lens law with a single Abbe lens.")
 
 
 def test_4f_system(n1, n2, angle_x, angle_y):
@@ -808,38 +902,42 @@ def test_4f_system(n1, n2, angle_x, angle_y):
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        thickness=np.inf,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        thickness=np.inf,
         material=IdealMaterial(n=immersion_IOR),
     )  # Starting point
 
     system.surfaces.add(
         index=1,
         surface_type="abbe_lens",
-        f=f1,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        f=f1,
         thickness=f1 + f2,
         is_stop=True,
-        material=IdealMaterial(n=immersion_IOR),
+        material=IdealMaterial(n=second_lens_IOR),
     )  # Objective lens
 
     system.surfaces.add(
         index=2,
         surface_type="abbe_lens",
-        f=f2,  # Distance is multiplied by IOR since the focal distances are defined for IOR=1
+        f=f2,
         thickness=f2,
-        material=IdealMaterial(n=second_lens_IOR),
+        material=IdealMaterial(n=immersion_IOR),
     )  # Second lens
 
-    system.surfaces.add(index=3, radius=np.inf)
+    system.surfaces.add(index=3, radius=np.inf, material=IdealMaterial(n=immersion_IOR))
 
     # Uncomment when debugging
-    # system.draw()
+    # system.draw(num_rays=5)
 
-    # Define the trace sequence (source -> screen)
-    frwrd_seq = system.add_sequence("forward", steps=[0, 1, 2])
+    # Determine the field coordinates for the rays at the object plane (source)
+    field = resolve_fields(system, "all")
+    field = field[0].coord
 
     # Trace the two sequences
-    frwrd_trace = frwrd_seq.trace(Hx=0, Hy=0, wavelength=wavelength)
+    frwrd_trace = system.trace(
+        Hx=field[0], Hy=field[1], wavelength=wavelength, retain_launch=True
+    )
 
+    # Only take valid rays
     (
         trace_pos_x,
         trace_pos_y,
@@ -850,44 +948,77 @@ def test_4f_system(n1, n2, angle_x, angle_y):
         trace_opl,
     ) = _extract_data_from_trace(frwrd_trace)
 
-    # Trace only as far as surface 1 and report the ray positions there.
-    surface_1_seq = system.add_sequence("surface_1", steps=[0])
-    surface_1_trace = surface_1_seq.trace(Hx=0, Hy=0, wavelength=wavelength)
-    surface_1_mask = surface_1_trace.i > 0
-    surface_1_x = surface_1_trace.x[surface_1_mask]
-    surface_1_y = surface_1_trace.y[surface_1_mask]
-    surface_1_z = surface_1_trace.z[surface_1_mask]
+    # Extract the initial ray state
+    rays_start = frwrd_trace._launch_state
 
-    print(
-        f"Ray positions at surface 1 (x, y, z): {surface_1_x}, {surface_1_y}, {surface_1_z}"
+    # Calculate ray position at front focal plane
+    # Note: rays start not exactly at the lens
+    surface_1_x = rays_start.x - (f1 + rays_start.z) * rays_start.L / np.abs(
+        rays_start.N
+    )
+    surface_1_y = rays_start.y - (f1 + rays_start.z) * rays_start.M / np.abs(
+        rays_start.N
     )
 
-    print(f"Ray directions at screen: {trace_dir_x}, {trace_dir_y}")
-    print(
-        f"Expected ray directions at screen: {mag * np.sin(angle_x)}, {mag * np.sin(angle_y)}"
-    )
+    # Take initial rays (only the ones that are not extinguished) TODO: we want rays at FP1, not the lens
+    surface_1_mask = frwrd_trace.i > 0
+    surface_1_x = surface_1_x[surface_1_mask]
+    surface_1_y = surface_1_y[surface_1_mask]
+
+    nan_indices = np.flatnonzero(np.isnan(surface_1_y))
+    if nan_indices.size:
+        print(f"NaNs in surface_1_y at indices: {len(nan_indices)}")
+    else:
+        print("No NaNs in surface_1_y")
+
+    # print(f"Ray positions at surface 1 (x, y, z): {surface_1_x}, {surface_1_y}")
+    # print(f"Ray postitions at screen: {mag * trace_pos_x}, {mag *trace_pos_y}")
+
+    # print(
+    #     f"Difference in ray positions at surface 1 and screen: {surface_1_x - mag *trace_pos_x}, {surface_1_y - mag * trace_pos_y}"
+    # )
+
+    # expected = mag * np.sin(np.deg2rad(angle_y))
+    # print("trace_dir_y, first 3:", trace_dir_y[:3])
+    # print("mag*sin(angle_y):", expected)
+    # print("ratio trace_dir_y / (mag*sin):", np.mean(trace_dir_y / expected))
+    # print(
+    #     "ratio trace_dir_y / (immersion_IOR*mag*sin):",
+    #     np.mean(trace_dir_y / (immersion_IOR * expected)),
+    # )
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
-    # assert (  # TODO: try the find the global coordinates
-    #     np.abs((trace_dir_y / n2) - (mag * np.sin(angle_y)) * np.ones_like(trace_dir_y))
-    #     < error_threshold
-    #     and np.abs(
-    #         (trace_dir_x / n2) - (mag * np.sin(angle_x)) * np.ones_like(trace_dir_x)
-    #     )
-    #     < error_threshold
-    # ).all(), "Lateral position of rays is not at the expected position."
-    # assert (  # TODO: try the find the global coordinates
-    #     np.abs(surface_1_x * mag - trace_pos_x).all() < error_threshold
-    #     and np.abs(surface_1_y * mag - trace_pos_y).all() < error_threshold
-    # ), "The ray position is not correctly scaled by the magnification of the 4f system."
+    assert (
+        np.max(
+            np.abs(
+                trace_dir_y
+                - (mag * np.sin(np.deg2rad(angle_y))) * np.ones_like(trace_dir_y)
+            )
+        )
+        < error_threshold
+        and np.max(
+            np.abs(
+                trace_dir_x
+                - (mag * np.sin(np.deg2rad(angle_x))) * np.ones_like(trace_dir_x)
+            )
+        )
+        < error_threshold
+    ), "The direction of the rays is not the expected value."
+    assert (
+        np.max(np.abs(surface_1_x - mag * trace_pos_x)) < error_threshold
+        and np.max(np.abs(surface_1_y - mag * trace_pos_y)) < error_threshold
+    ), "The ray position is not correctly scaled by the magnification of the 4f system."
     assert (
         np.abs(np.std(trace_opl)) < error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        np.max(
+            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        )
         < error_threshold
-    ).all(), "Direction cosines do not sum to 1."
+    ), "Direction cosines do not sum to 1."
+    print("Passed all tests for 4f system with two Abbe lenses.")
 
 
 if __name__ == "__main__":
@@ -900,28 +1031,63 @@ if __name__ == "__main__":
     # params.objective_NA = 0.8
     # params.objective_f = 10.0  # Focal length of the objective lens in millimeters
 
-    # n1, n2 = 1.0, 1.0
-    # test_collimated(n1, n2)
+    n1, n2 = 1.0, 1.0
+    angle_x, angle_y = 0.0, 0.0
+    test_collimated(n1, n2, angle_x, angle_y)
 
-    # n1, n2 = 1.6, 1.2
-    # test_collimated(n1, n2)
+    n1, n2 = 1.0, 1.0
+    angle_x, angle_y = 0.0, 20
+    test_collimated(n1, n2, angle_x, angle_y)
 
-    # n1, n2 = 1.0, 1.0
-    # test_pointsource(n1, n2)
+    n1, n2 = 1.2, 1.6
+    angle_x, angle_y = 0.0, 0.0
+    test_collimated(n1, n2, angle_x, angle_y)
 
-    # n1, n2 = 1.3, 1.0
-    # test_pointsource(n1, n2)
+    n1, n2 = 1.2, 1.6
+    angle_x, angle_y = 0.0, 20
+    test_collimated(n1, n2, angle_x, angle_y)
 
-    # n1, n2 = 1.0, 1.0
-    # test_lens_law_positive(n1, n2)
+    n1, n2 = 1.0, 1.0
+    height_x, height_y = 0.0, 0.0
+    test_pointsource(n1, n2, height_x, height_y)
 
-    # n1, n2 = 1.0, 1.5
-    # test_lens_law_positive(n1, n2)
+    n1, n2 = 1.6, 1.2
+    height_x, height_y = 0.0, 0.0
+    test_pointsource(n1, n2, height_x, height_y)
 
-    # n1, n2 = 0.9, 1.0
-    # test_lens_law_positive(n1, n2)
+    n1, n2 = 1.0, 1.0
+    height_x, height_y = 0.0, 0.5
+    test_pointsource(n1, n2, height_x, height_y)
 
-    n1, n2, angle_x, angle_y = 1.0, 1.0, 0.0, 5.0
+    n1, n2 = 1.6, 1.2
+    height_x, height_y = 0.0, 0.5
+    test_pointsource(n1, n2, height_x, height_y)
+
+    n1, n2 = 1.0, 1.0
+    test_lens_law_positive(n1, n2)
+
+    n1, n2 = 1.0, 1.5
+    test_lens_law_positive(n1, n2)
+
+    n1, n2 = 1.5, 1.0
+    test_lens_law_positive(n1, n2)
+
+    n1, n2, angle_x, angle_y = 1.0, 1.0, 0.0, 0.0
+    test_4f_system(n1, n2, angle_x, angle_y)
+
+    n1, n2, angle_x, angle_y = 1.2, 0.9, 0.0, 0.0
+    test_4f_system(n1, n2, angle_x, angle_y)
+
+    n1, n2, angle_x, angle_y = 0.9, 1.2, 0.0, 0.0
+    test_4f_system(n1, n2, angle_x, angle_y)
+
+    n1, n2, angle_x, angle_y = 1.0, 1.0, 0.0, 10.0
+    test_4f_system(n1, n2, angle_x, angle_y)
+
+    n1, n2, angle_x, angle_y = 0.9, 1.2, 0.0, 10.0
+    test_4f_system(n1, n2, angle_x, angle_y)
+
+    n1, n2, angle_x, angle_y = 1.2, 0.9, 0.0, 10.0
     test_4f_system(n1, n2, angle_x, angle_y)
 
     # Create the optical setup
