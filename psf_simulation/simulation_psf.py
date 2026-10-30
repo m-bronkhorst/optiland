@@ -12,13 +12,14 @@ import optiland
 import optiland.backend as be
 
 # set backend
-BACKEND = "numpy"  # or "numpy"
+BACKEND = "torch"  # "torch"or "numpy"
+HARDWARE = "cuda"  # "cpu" or "cuda"
 be.set_backend(BACKEND)
+be.set_device(HARDWARE)
 if BACKEND == "torch":
-    be.set_device("cpu")  # or "cuda"
+    be.grad_mode.enable()
 
-# enable the gradient mode: to tell autograd to begin recording operations on a Tensor tensor
-# be.grad_mode.enable()
+be.set_precision("float64")
 
 # Uncomment below to see which Optiland library is used
 # print(f"Optiland file location: {optiland.__file__} \n")
@@ -572,39 +573,35 @@ def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
     # print(trace_pos_y)
     # print(f"Positions: {trace_pos_x}, {trace_pos_y}")
 
-    # nan_indices = be.flatnonzero(be.isnan(trace_pos_y))
+    # nan_indices = be.sum(be.isnan(trace_pos_y))
     # if nan_indices.size:
-    #     print(f"NaNs in trace_pos_y at indices: {len(nan_indices)}")
+    #     print(f"Number of NaNs in trace_pos_y: {nan_indices}")
     # else:
     #     print("No NaNs in trace_pos_y")
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
-    assert (
-        be.max(be.abs(trace_opl - trace_opl[0])) < error_threshold
+    assert be.allclose(
+        trace_opl, trace_opl[0], atol=error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        be.abs(be.std(trace_pos_x)) < error_threshold
-        and be.abs(be.std(trace_pos_y)) < error_threshold
-        and be.abs(be.std(trace_pos_z)) < error_threshold
+        be.allclose(be.std(trace_pos_x), 0, atol=error_threshold)
+        and be.allclose(be.std(trace_pos_y), 0, atol=error_threshold)
+        and be.allclose(be.std(trace_pos_z), 0, atol=error_threshold)
     ), "Forward trace rays do not converge to a single point on the screen."
-    assert be.max(
-        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
-        < error_threshold
+    assert be.allclose(
+        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2,
+        be.ones_like(trace_dir_x),
+        atol=error_threshold,
     ), "Direction cosines do not sum to 1."
-    assert (
-        be.max(
-            be.abs(
-                (trace_pos_x) - (n1 * f_objective * be.sin(be.deg2rad(beam_angle_x)))
-            )
-        )
-        < error_threshold
-        and be.max(
-            be.abs(
-                (trace_pos_y) - (n1 * f_objective * be.sin(be.deg2rad(beam_angle_y)))
-            )
-        )
-        < error_threshold
+    assert be.allclose(
+        trace_pos_x,
+        n1 * f_objective * be.sin(be.deg2rad(beam_angle_x)),
+        atol=error_threshold,
+    ) and be.allclose(
+        trace_pos_y,
+        n1 * f_objective * be.sin(be.deg2rad(beam_angle_y)),
+        atol=error_threshold,
     ), "Forward trace rays do not converge to the expected position on the screen."
 
     print("Passed all tests for collimated source and single Abbe lens.")
@@ -737,24 +734,23 @@ def test_pointsource(n1, n2, height_x, height_y):
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
-    assert (
-        be.max(be.abs(trace_opl - trace_opl[0])) < error_threshold
+    assert be.allclose(
+        trace_opl, trace_opl[0], atol=error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        be.abs(be.std(trace_dir_x)) < error_threshold
-        and be.abs(be.std(trace_dir_y)) < error_threshold
-        and be.abs(be.std(trace_dir_z)) < error_threshold
+        be.allclose(be.std(trace_dir_x), 0, atol=error_threshold)
+        and be.allclose(be.std(trace_dir_y), 0, atol=error_threshold)
+        and be.allclose(be.std(trace_dir_z), 0, atol=error_threshold)
     ), "Forward trace rays do not have the same direction."
-    assert (
-        be.max(be.abs(trace_dir_x - (-height_x / (n2 * f_objective)))) < error_threshold
-        and be.max(be.abs(trace_dir_y - (-height_y / (n2 * f_objective))))
-        < error_threshold
+    assert be.allclose(
+        trace_dir_x, -height_x / (n2 * f_objective), atol=error_threshold
+    ) and be.allclose(
+        trace_dir_y, -height_y / (n2 * f_objective), atol=error_threshold
     ), "Forward trace rays do not have the expected direction."
-    assert (
-        be.max(
-            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
-        )
-        < error_threshold
+    assert be.allclose(
+        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2,
+        be.ones_like(trace_dir_x),
+        atol=error_threshold,
     ), "Direction cosines do not sum to 1."
     print("Passed all tests for point source and single Abbe lens.")
 
@@ -848,19 +844,37 @@ def test_lens_law_positive(n1, n2):
     error_threshold_1 = 1e-2
     error_threshold_2 = 1e-3
     error_threshold_3 = 1e-6
-    assert (
-        be.abs(be.std(trace_opl)) < error_threshold_1
+    assert be.allclose(
+        trace_opl,
+        be.ones_like(trace_opl) * trace_opl[0],
+        atol=error_threshold_1,
+        rtol=0,
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        be.abs(be.std(trace_pos_x)) < error_threshold_2
-        and be.abs(be.std(trace_pos_y)) < error_threshold_2
-        and be.abs(be.std(trace_pos_z)) < error_threshold_2
-    ), "Forward trace rays do not converge to a single point on the screen."
-    assert (
-        be.max(
-            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
+        be.allclose(
+            trace_pos_x,
+            be.ones_like(trace_pos_x) * trace_pos_x[0],
+            atol=error_threshold_2,
+            rtol=0,
         )
-        < error_threshold_3
+        and be.allclose(
+            trace_pos_y,
+            be.ones_like(trace_pos_y) * trace_pos_y[0],
+            atol=error_threshold_2,
+            rtol=0,
+        )
+        and be.allclose(
+            trace_pos_z,
+            be.ones_like(trace_pos_z) * trace_pos_z[0],
+            atol=error_threshold_2,
+            rtol=0,
+        )
+    ), "Forward trace rays do not converge to a single point on the screen."
+    assert be.allclose(
+        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2,
+        be.ones_like(trace_dir_x),
+        atol=error_threshold_3,
+        rtol=0,
     ), "Direction cosines do not sum to 1."
     print("Passed all tests for lens law with a single Abbe lens.")
 
@@ -990,34 +1004,27 @@ def test_4f_system(n1, n2, angle_x, angle_y):
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
-    assert (
-        be.max(
-            be.abs(
-                trace_dir_y
-                - (mag * be.sin(be.deg2rad(angle_y))) * be.ones_like(trace_dir_y)
-            )
-        )
-        < error_threshold
-        and be.max(
-            be.abs(
-                trace_dir_x
-                - (mag * be.sin(be.deg2rad(angle_x))) * be.ones_like(trace_dir_x)
-            )
-        )
-        < error_threshold
+    assert be.allclose(
+        trace_dir_y,
+        (mag * be.sin(be.deg2rad(angle_y))) * be.ones_like(trace_dir_y),
+        atol=error_threshold,
+    ) and be.allclose(
+        trace_dir_x,
+        (mag * be.sin(be.deg2rad(angle_x))) * be.ones_like(trace_dir_x),
+        atol=error_threshold,
     ), "The direction of the rays is not the expected value."
-    assert (
-        be.max(be.abs(surface_1_x - mag * trace_pos_x)) < error_threshold
-        and be.max(be.abs(surface_1_y - mag * trace_pos_y)) < error_threshold
+    assert be.allclose(
+        surface_1_x, mag * trace_pos_x, atol=error_threshold
+    ) and be.allclose(
+        surface_1_y, mag * trace_pos_y, atol=error_threshold
     ), "The ray position is not correctly scaled by the magnification of the 4f system."
-    assert (
-        be.abs(be.std(trace_opl)) < error_threshold
+    assert be.allclose(
+        be.std(trace_opl), 0, atol=error_threshold
     ), "Forward trace rays do not have equal pathlength."
-    assert (
-        be.max(
-            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
-        )
-        < error_threshold
+    assert be.allclose(
+        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2,
+        be.ones_like(trace_dir_x),
+        atol=error_threshold,
     ), "Direction cosines do not sum to 1."
     print("Passed all tests for 4f system with two Abbe lenses.")
 
