@@ -1,0 +1,51 @@
+[project]
+name = "comparison-optiland-mitsuba"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "m-bronkhorst", email = "mirthe.b@live.nl" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "optiland",
+]
+
+[project.optional-dependencies]
+cpu = ["torch"]
+cuda = ["torch"]
+
+[project.scripts]
+comparison-optiland-mitsuba = "comparison_optiland_mitsuba:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.24,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+# uv cannot install CPU and CUDA torch in the same environment
+conflicts = [
+    [{ extra = "cpu" }, { extra = "cuda" }],
+]
+
+[tool.uv.sources]
+optiland = { path = "../live_clone_optiland/optiland", editable = true }
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true

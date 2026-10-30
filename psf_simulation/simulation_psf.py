@@ -9,6 +9,16 @@ import matplotlib.pyplot as plt
 
 # Test Optiland installation
 import optiland
+import optiland.backend as be
+
+# set backend
+BACKEND = "numpy"  # or "numpy"
+be.set_backend(BACKEND)
+if BACKEND == "torch":
+    be.set_device("cpu")  # or "cuda"
+
+# enable the gradient mode: to tell autograd to begin recording operations on a Tensor tensor
+# be.grad_mode.enable()
 
 # Uncomment below to see which Optiland library is used
 # print(f"Optiland file location: {optiland.__file__} \n")
@@ -51,9 +61,7 @@ class InputParams:
 
     assert (
         objective_NA <= immersion_IOR
-    ), "Objective NA must be less than or equal to the immersion medium's index of refraction. Current values: objective_NA = {}, immersion_IOR = {}".format(
-        objective_NA, immersion_IOR
-    )
+    ), f"Objective NA must be less than or equal to the immersion medium's index of refraction. Current values: objective_NA = {objective_NA}, immersion_IOR = {immersion_IOR}"
 
 
 # Helper functions
@@ -70,36 +78,32 @@ def view_complex_data(data, title=None, plot_ampl_phase=False):
     if title is not None:
         assert isinstance(
             title, str
-        ), "Title must be a string, but the provided title is a {}.".format(
-            type(title).__name__
-        )
+        ), f"Title must be a string, but the provided title is a {type(title).__name__}."
 
     assert (
-        np.ndim(data) == 2
-    ), "Data must be a 2D array, but the provided data is a {}D array.".format(
-        np.ndim(data)
-    )
+        be.ndim(data) == 2
+    ), f"Data must be a 2D array, but the provided data is a {be.ndim(data)}D array."
 
     if plot_ampl_phase:
         figure, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-        amplitude_plot = axes[0].imshow(np.abs(data), cmap="viridis", origin="lower")
+        amplitude_plot = axes[0].imshow(be.abs(data), cmap="viridis", origin="lower")
         figure.colorbar(amplitude_plot, ax=axes[0], label="Amplitude")
         axes[0].set_xlabel("X index")
         axes[0].set_ylabel("Y index")
         axes[0].set_title("Amplitude")
 
-        wrapped_phase = np.angle(
+        wrapped_phase = be.angle(
             data
         )  # TODO: use wrapping to enforce phase values between 0 and 2π
         phase_plot = axes[1].imshow(
-            wrapped_phase, cmap="viridis", origin="lower", vmin=0, vmax=2 * np.pi
+            wrapped_phase, cmap="viridis", origin="lower", vmin=0, vmax=2 * be.pi
         )
         phase_colorbar = figure.colorbar(
             phase_plot, ax=axes[1], label="Phase (radians)"
         )
         phase_colorbar.set_ticks(
-            [0, 2 * np.pi],
+            [0, 2 * be.pi],
             labels=["0", r"$2\pi$"],
         )
         axes[1].set_xlabel("X index")
@@ -116,21 +120,21 @@ def view_complex_data(data, title=None, plot_ampl_phase=False):
     cmap_str = "viridis"
 
     # Plot real component of the data
-    real_plot = axes[0].imshow(np.real(data), cmap=cmap_str, origin="lower")
+    real_plot = axes[0].imshow(be.real(data), cmap=cmap_str, origin="lower")
     figure.colorbar(real_plot, ax=axes[0], label="Real component")
     axes[0].set_xlabel("X index")
     axes[0].set_ylabel("Y index")
     axes[0].set_title("Real component")
 
     # Plot imaginary component of the data
-    imaginary_plot = axes[1].imshow(np.imag(data), cmap=cmap_str, origin="lower")
+    imaginary_plot = axes[1].imshow(be.imag(data), cmap=cmap_str, origin="lower")
     figure.colorbar(imaginary_plot, ax=axes[1], label="Imaginary component")
     axes[1].set_xlabel("X index")
     axes[1].set_ylabel("Y index")
     axes[1].set_title("Imaginary component")
 
     # Plot absolute magnitude of the data
-    magnitude = np.real(data * np.conj(data))
+    magnitude = be.real(data * be.conj(data))
     magnitude_plot = axes[2].imshow(magnitude, cmap=cmap_str, origin="lower")
     figure.colorbar(magnitude_plot, ax=axes[2], label="Absolute magnitude")
     axes[2].set_xlabel("X index")
@@ -161,16 +165,13 @@ def _compute_objective_diameter(params: InputParams) -> float:
 
     assert (
         params.objective_NA <= params.immersion_IOR
-    ), "Objective NA must be less than or equal to the immersion medium's index of "
-    "refraction. Current values: objective_NA = {}, immersion_IOR = {}".format(
-        params.objective_NA, params.immersion_IOR
-    )
+    ), f"Objective NA must be less than or equal to the immersion medium's index of refraction. Current values: objective_NA = {params.objective_NA}, immersion_IOR = { params.immersion_IOR}"
 
     # return params.objective_diameter * params.immersion_IOR / (2 * params.objective_NA)
     return (
         2
         * params.objective_f
-        * np.tan(np.arcsin(params.objective_NA / params.immersion_IOR))
+        * be.tan(be.arcsin(params.objective_NA / params.immersion_IOR))
     )
 
 
@@ -237,8 +238,8 @@ def compare_psf_to_pupil(psf: psf.FFTPSF, show_magnitude: bool = False):
     ), "This function only works when num_rays equals grid_size. TODO: make it work for other cases."
 
     psf_field = psf.psf_field
-    # ift_psf_field = np.fft.fftshift(np.fft.ifft2(psf_field))
-    ift_psf_field = np.fft.ifft2(psf_field)
+    # ift_psf_field = be.fft.fftshift(be.fft.ifft2(psf_field))
+    ift_psf_field = be.fft.ifft2(psf_field)
 
     # Determine the difference between the pupil function and the inverse Fourier transform of the PSF
     difference = psf.pupils[0] - ift_psf_field
@@ -276,9 +277,9 @@ def create_optical_setup(
     f1 = f_objective / magnification
     f2 = f_objective
 
-    print("[i]: Objective focal length: {:.2f} mm".format(f_objective))
-    print("[i]: First lens focal length: {:.2f} mm".format(f1))
-    print("[i]: Second lens focal length: {:.2f} mm".format(f2))
+    print(f"[i]: Objective focal length: {f_objective:.2f} mm")
+    print(f"[i]: First lens focal length: {f1:.2f} mm")
+    print(f"[i]: Second lens focal length: {f2:.2f} mm")
 
     system = optic.Optic()
 
@@ -320,7 +321,7 @@ def create_optical_setup(
         material=IdealMaterial(n=second_lens_IOR),
     )  # Second lens
 
-    system.surfaces.add(index=3, radius=np.inf)
+    system.surfaces.add(index=3, radius=be.inf)
 
     return system
 
@@ -344,7 +345,7 @@ def create_single_abbe_lens(
     f_objective = params.objective_f
     objective_diameter = _compute_objective_diameter(params)
 
-    print("[i]: Objective focal length: {:.2f} mm".format(f_objective))
+    print(f"[i]: Objective focal length: {f_objective} mm")
 
     system = optic.Optic()
 
@@ -361,8 +362,8 @@ def create_single_abbe_lens(
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        radius=np.inf,
-        thickness=np.inf,
+        radius=be.inf,
+        thickness=be.inf,
         # thickness=f_objective,
         material=IdealMaterial(n=immersion_IOR),
     )  # Starting point
@@ -377,7 +378,7 @@ def create_single_abbe_lens(
     )  # Objective lens
 
     system.surfaces.add(
-        index=2, radius=np.inf, material=IdealMaterial(n=second_lens_IOR)
+        index=2, radius=be.inf, material=IdealMaterial(n=second_lens_IOR)
     )
 
     return system
@@ -406,9 +407,9 @@ def create_double_abbe_lens(
     f1 = f_objective / magnification
     f2 = f_objective
 
-    print("[i]: Objective focal length: {:.2f} mm".format(f_objective))
-    print("[i]: First lens focal length: {:.2f} mm".format(f1))
-    print("[i]: Second lens focal length: {:.2f} mm".format(f2))
+    print(f"[i]: Objective focal length: {f_objective} mm")
+    print(f"[i]: First lens focal length: {f1} mm")
+    print(f"[i]: Second lens focal length: {f2} mm")
 
     system = optic.Optic()
 
@@ -449,7 +450,7 @@ def create_double_abbe_lens(
     )  # Second lens
 
     system.surfaces.add(
-        index=3, radius=np.inf, material=IdealMaterial(n=second_lens_IOR)
+        index=3, radius=be.inf, material=IdealMaterial(n=second_lens_IOR)
     )
 
     return system
@@ -492,8 +493,8 @@ def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
     # Plane perpendicular to z-axis with collimated beam
     system.surfaces.add(
         index=0,
-        radius=np.inf,
-        thickness=np.inf,
+        radius=be.inf,
+        thickness=be.inf,
         material=IdealMaterial(n=immersion_IOR),
     )
 
@@ -509,7 +510,7 @@ def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
 
     # Screen
     system.surfaces.add(
-        index=2, radius=np.inf, material=IdealMaterial(n=behind_lens_IOR)
+        index=2, radius=be.inf, material=IdealMaterial(n=behind_lens_IOR)
     )
 
     # Uncomment when debugging
@@ -528,19 +529,19 @@ def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
     rays_start = frwrd_trace._launch_state
 
     # Determine the starting position at the front focal plane
-    r0 = np.array(
+    r0 = be.array(
         [
             rays_start.x
-            - rays_start.L * (f_objective + rays_start.z) / (np.abs(rays_start.N)),
+            - rays_start.L * (f_objective + rays_start.z) / (be.abs(rays_start.N)),
             rays_start.y
-            - rays_start.M * (f_objective + rays_start.z) / (np.abs(rays_start.N)),
+            - rays_start.M * (f_objective + rays_start.z) / (be.abs(rays_start.N)),
         ]
     )
 
     # Correct the OPL, since the rays are launched from a plane perpendicular to the optical axis,
     # the OPL should be the same for all rays if the starting plane is perpendicular to the beam direction
-    k0 = np.array([rays_start.L, rays_start.M])
-    opl_correction = n1 * np.sum(k0 * r0, axis=0)
+    k0 = be.array([rays_start.L, rays_start.M])
+    opl_correction = n1 * be.sum(k0 * r0, axis=0)
 
     frwrd_trace.opd = frwrd_trace.opd + opl_correction
 
@@ -566,12 +567,12 @@ def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
 
     # Uncomment below when debugging
     # print("Tests:\n")
-    # print(np.sin(np.deg2rad(beam_angle_y)) * (f_objective * n1))
+    # print(be.sin(be.deg2rad(beam_angle_y)) * (f_objective * n1))
     # print(rays_start.M * (f_objective * n1))
     # print(trace_pos_y)
     # print(f"Positions: {trace_pos_x}, {trace_pos_y}")
 
-    # nan_indices = np.flatnonzero(np.isnan(trace_pos_y))
+    # nan_indices = be.flatnonzero(be.isnan(trace_pos_y))
     # if nan_indices.size:
     #     print(f"NaNs in trace_pos_y at indices: {len(nan_indices)}")
     # else:
@@ -580,27 +581,27 @@ def test_collimated(n1, n2, beam_angle_x, beam_angle_y):
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
     assert (
-        np.max(np.abs(trace_opl - trace_opl[0])) < error_threshold
+        be.max(be.abs(trace_opl - trace_opl[0])) < error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        np.abs(np.std(trace_pos_x)) < error_threshold
-        and np.abs(np.std(trace_pos_y)) < error_threshold
-        and np.abs(np.std(trace_pos_z)) < error_threshold
+        be.abs(be.std(trace_pos_x)) < error_threshold
+        and be.abs(be.std(trace_pos_y)) < error_threshold
+        and be.abs(be.std(trace_pos_z)) < error_threshold
     ), "Forward trace rays do not converge to a single point on the screen."
-    assert np.max(
-        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+    assert be.max(
+        trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
         < error_threshold
     ), "Direction cosines do not sum to 1."
     assert (
-        np.max(
-            np.abs(
-                (trace_pos_x) - (n1 * f_objective * np.sin(np.deg2rad(beam_angle_x)))
+        be.max(
+            be.abs(
+                (trace_pos_x) - (n1 * f_objective * be.sin(be.deg2rad(beam_angle_x)))
             )
         )
         < error_threshold
-        and np.max(
-            np.abs(
-                (trace_pos_y) - (n1 * f_objective * np.sin(np.deg2rad(beam_angle_y)))
+        and be.max(
+            be.abs(
+                (trace_pos_y) - (n1 * f_objective * be.sin(be.deg2rad(beam_angle_y)))
             )
         )
         < error_threshold
@@ -646,7 +647,7 @@ def test_pointsource(n1, n2, height_x, height_y):
     # Point source
     system.surfaces.add(
         index=0,
-        radius=np.inf,
+        radius=be.inf,
         thickness=f_objective,
         material=IdealMaterial(n=immersion_IOR),
     )
@@ -663,7 +664,7 @@ def test_pointsource(n1, n2, height_x, height_y):
 
     # Screen
     system.surfaces.add(
-        index=2, radius=np.inf, material=IdealMaterial(n=behind_lens_IOR)
+        index=2, radius=be.inf, material=IdealMaterial(n=behind_lens_IOR)
     )  # Screen
 
     # Uncomment when debugging
@@ -682,23 +683,23 @@ def test_pointsource(n1, n2, height_x, height_y):
 
     # Correct the OPL, since the rays land on a screen perpendicular to the optical (z-)axis.
     # The OPL should be the same for all rays if the screen is perpendicular to the outgoing beam direction
-    # r0 = np.array(
+    # r0 = be.array(
     #     [
-    #         rays_start.x - rays_start.L * f_objective / (np.abs(rays_start.N)),
-    #         rays_start.y - rays_start.M * f_objective / (np.abs(rays_start.N)),
+    #         rays_start.x - rays_start.L * f_objective / (be.abs(rays_start.N)),
+    #         rays_start.y - rays_start.M * f_objective / (be.abs(rays_start.N)),
     #     ]
     # )
-    # k0 = np.array([rays_start.L, rays_start.M])
-    # opl_correction1 = n1 * np.sum(k0 * r0, axis=0)
+    # k0 = be.array([rays_start.L, rays_start.M])
+    # opl_correction1 = n1 * be.sum(k0 * r0, axis=0)
 
-    r = np.array(
+    r = be.array(
         [
-            frwrd_trace.x + f_objective * frwrd_trace.L / (np.abs(frwrd_trace.N)),
-            frwrd_trace.y + f_objective * frwrd_trace.M / (np.abs(frwrd_trace.N)),
+            frwrd_trace.x + f_objective * frwrd_trace.L / (be.abs(frwrd_trace.N)),
+            frwrd_trace.y + f_objective * frwrd_trace.M / (be.abs(frwrd_trace.N)),
         ]
     )
-    k = np.array([frwrd_trace.L, frwrd_trace.M])
-    opl_correction2 = n2 * np.sum(k * r, axis=0)
+    k = be.array([frwrd_trace.L, frwrd_trace.M])
+    opl_correction2 = n2 * be.sum(k * r, axis=0)
 
     # print(f"OPL: {frwrd_trace.opd}")
 
@@ -737,21 +738,21 @@ def test_pointsource(n1, n2, height_x, height_y):
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
     assert (
-        np.max(np.abs(trace_opl - trace_opl[0])) < error_threshold
+        be.max(be.abs(trace_opl - trace_opl[0])) < error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        np.abs(np.std(trace_dir_x)) < error_threshold
-        and np.abs(np.std(trace_dir_y)) < error_threshold
-        and np.abs(np.std(trace_dir_z)) < error_threshold
+        be.abs(be.std(trace_dir_x)) < error_threshold
+        and be.abs(be.std(trace_dir_y)) < error_threshold
+        and be.abs(be.std(trace_dir_z)) < error_threshold
     ), "Forward trace rays do not have the same direction."
     assert (
-        np.max(np.abs(trace_dir_x - (-height_x / (n2 * f_objective)))) < error_threshold
-        and np.max(np.abs(trace_dir_y - (-height_y / (n2 * f_objective))))
+        be.max(be.abs(trace_dir_x - (-height_x / (n2 * f_objective)))) < error_threshold
+        and be.max(be.abs(trace_dir_y - (-height_y / (n2 * f_objective))))
         < error_threshold
     ), "Forward trace rays do not have the expected direction."
     assert (
-        np.max(
-            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        be.max(
+            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
         )
         < error_threshold
     ), "Direction cosines do not sum to 1."
@@ -803,7 +804,7 @@ def test_lens_law_positive(n1, n2):
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        radius=np.inf,
+        radius=be.inf,
         thickness=s1,
         # thickness=f_objective,
         material=IdealMaterial(n=immersion_IOR),
@@ -819,7 +820,7 @@ def test_lens_law_positive(n1, n2):
     )  # Objective lens
 
     system.surfaces.add(
-        index=2, radius=np.inf, material=IdealMaterial(n=second_lens_IOR)
+        index=2, radius=be.inf, material=IdealMaterial(n=second_lens_IOR)
     )  # Screen
 
     # Uncomment when debugging
@@ -848,16 +849,16 @@ def test_lens_law_positive(n1, n2):
     error_threshold_2 = 1e-3
     error_threshold_3 = 1e-6
     assert (
-        np.abs(np.std(trace_opl)) < error_threshold_1
+        be.abs(be.std(trace_opl)) < error_threshold_1
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        np.abs(np.std(trace_pos_x)) < error_threshold_2
-        and np.abs(np.std(trace_pos_y)) < error_threshold_2
-        and np.abs(np.std(trace_pos_z)) < error_threshold_2
+        be.abs(be.std(trace_pos_x)) < error_threshold_2
+        and be.abs(be.std(trace_pos_y)) < error_threshold_2
+        and be.abs(be.std(trace_pos_z)) < error_threshold_2
     ), "Forward trace rays do not converge to a single point on the screen."
     assert (
-        np.max(
-            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        be.max(
+            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
         )
         < error_threshold_3
     ), "Direction cosines do not sum to 1."
@@ -902,7 +903,7 @@ def test_4f_system(n1, n2, angle_x, angle_y):
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
-        thickness=np.inf,
+        thickness=be.inf,
         material=IdealMaterial(n=immersion_IOR),
     )  # Starting point
 
@@ -923,7 +924,7 @@ def test_4f_system(n1, n2, angle_x, angle_y):
         material=IdealMaterial(n=immersion_IOR),
     )  # Second lens
 
-    system.surfaces.add(index=3, radius=np.inf, material=IdealMaterial(n=immersion_IOR))
+    system.surfaces.add(index=3, radius=be.inf, material=IdealMaterial(n=immersion_IOR))
 
     # Uncomment when debugging
     # system.draw(num_rays=5)
@@ -953,10 +954,10 @@ def test_4f_system(n1, n2, angle_x, angle_y):
 
     # Calculate ray position at front focal plane
     # Note: rays start not exactly at the lens
-    surface_1_x = rays_start.x - (f1 + rays_start.z) * rays_start.L / np.abs(
+    surface_1_x = rays_start.x - (f1 + rays_start.z) * rays_start.L / be.abs(
         rays_start.N
     )
-    surface_1_y = rays_start.y - (f1 + rays_start.z) * rays_start.M / np.abs(
+    surface_1_y = rays_start.y - (f1 + rays_start.z) * rays_start.M / be.abs(
         rays_start.N
     )
 
@@ -965,11 +966,11 @@ def test_4f_system(n1, n2, angle_x, angle_y):
     surface_1_x = surface_1_x[surface_1_mask]
     surface_1_y = surface_1_y[surface_1_mask]
 
-    nan_indices = np.flatnonzero(np.isnan(surface_1_y))
-    if nan_indices.size:
-        print(f"NaNs in surface_1_y at indices: {len(nan_indices)}")
-    else:
-        print("No NaNs in surface_1_y")
+    # nan_indices = be.flatnonzero(be.isnan(surface_1_y))
+    # if nan_indices.size:
+    #     print(f"NaNs in surface_1_y at indices: {len(nan_indices)}")
+    # else:
+    #     print("No NaNs in surface_1_y")
 
     # print(f"Ray positions at surface 1 (x, y, z): {surface_1_x}, {surface_1_y}")
     # print(f"Ray postitions at screen: {mag * trace_pos_x}, {mag *trace_pos_y}")
@@ -978,43 +979,43 @@ def test_4f_system(n1, n2, angle_x, angle_y):
     #     f"Difference in ray positions at surface 1 and screen: {surface_1_x - mag *trace_pos_x}, {surface_1_y - mag * trace_pos_y}"
     # )
 
-    # expected = mag * np.sin(np.deg2rad(angle_y))
+    # expected = mag * be.sin(be.deg2rad(angle_y))
     # print("trace_dir_y, first 3:", trace_dir_y[:3])
     # print("mag*sin(angle_y):", expected)
-    # print("ratio trace_dir_y / (mag*sin):", np.mean(trace_dir_y / expected))
+    # print("ratio trace_dir_y / (mag*sin):", be.mean(trace_dir_y / expected))
     # print(
     #     "ratio trace_dir_y / (immersion_IOR*mag*sin):",
-    #     np.mean(trace_dir_y / (immersion_IOR * expected)),
+    #     be.mean(trace_dir_y / (immersion_IOR * expected)),
     # )
 
     # Determine the difference in pathlength between the rays for forward trace
     error_threshold = 1e-6
     assert (
-        np.max(
-            np.abs(
+        be.max(
+            be.abs(
                 trace_dir_y
-                - (mag * np.sin(np.deg2rad(angle_y))) * np.ones_like(trace_dir_y)
+                - (mag * be.sin(be.deg2rad(angle_y))) * be.ones_like(trace_dir_y)
             )
         )
         < error_threshold
-        and np.max(
-            np.abs(
+        and be.max(
+            be.abs(
                 trace_dir_x
-                - (mag * np.sin(np.deg2rad(angle_x))) * np.ones_like(trace_dir_x)
+                - (mag * be.sin(be.deg2rad(angle_x))) * be.ones_like(trace_dir_x)
             )
         )
         < error_threshold
     ), "The direction of the rays is not the expected value."
     assert (
-        np.max(np.abs(surface_1_x - mag * trace_pos_x)) < error_threshold
-        and np.max(np.abs(surface_1_y - mag * trace_pos_y)) < error_threshold
+        be.max(be.abs(surface_1_x - mag * trace_pos_x)) < error_threshold
+        and be.max(be.abs(surface_1_y - mag * trace_pos_y)) < error_threshold
     ), "The ray position is not correctly scaled by the magnification of the 4f system."
     assert (
-        np.abs(np.std(trace_opl)) < error_threshold
+        be.abs(be.std(trace_opl)) < error_threshold
     ), "Forward trace rays do not have equal pathlength."
     assert (
-        np.max(
-            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - np.ones_like(trace_dir_x)
+        be.max(
+            trace_dir_x**2 + trace_dir_y**2 + trace_dir_z**2 - be.ones_like(trace_dir_x)
         )
         < error_threshold
     ), "Direction cosines do not sum to 1."
@@ -1132,14 +1133,14 @@ if __name__ == "__main__":
     # plt.show()
 
     # norm_fac = psf_setup._get_normalization() / 100
-    # norm_fac = np.sqrt(norm_fac)
+    # norm_fac = be.sqrt(norm_fac)
 
     # view_complex_data(
     #     psf_setup.psf_field / norm_fac, title="PSF Field", plot_ampl_phase=True
     # )
     # view_complex_data(psf_setup.pupils[0], title="Pupil Field", plot_ampl_phase=True)
 
-    # diff_psfs = psf_setup.psf - (np.abs(psf_setup.psf_field / norm_fac)) ** 2
+    # diff_psfs = psf_setup.psf - (be.abs(psf_setup.psf_field / norm_fac)) ** 2
 
     # plt.figure()
     # plt.imshow(diff_psfs, cmap="viridis", origin="lower")
@@ -1148,7 +1149,7 @@ if __name__ == "__main__":
     # plt.show()
 
     # # difference = compare_psf_to_pupil(psf=psf_setup, show_magnitude=True)
-    # ift_psf_field = np.fft.fftshift(np.fft.fft2(psf_setup.psf_field))
+    # ift_psf_field = be.fft.fftshift(be.fft.fft2(psf_setup.psf_field))
     # view_complex_data(
     #     ift_psf_field, title="Inverse Fourier Transform of PSF", plot_ampl_phase=True
     # )
