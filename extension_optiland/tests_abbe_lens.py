@@ -5,13 +5,13 @@ This custom Optiland package can be found in the private github repo:https://git
 Note: when using the custom Optiland package, make sure the environment uses the correct custom version of Optiland.
 """
 
-from params_module import InputParams
-
 import optiland.backend as be
 from optiland import optic
 from optiland.materials import IdealMaterial
-from optiland.utils import resolve_fields
 from optiland.rays import RealRays
+from optiland.utils import resolve_fields
+
+from params_module import InputParams
 
 # set backend
 BACKEND = "torch"  # "torch"or "numpy"

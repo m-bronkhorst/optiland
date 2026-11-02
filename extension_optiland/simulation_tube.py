@@ -1,15 +1,8 @@
-from optiland import optic, analysis
-from optiland.materials import IdealMaterial
-import numpy as np
 import matplotlib.pyplot as plt
+import numpy as np
 import optiland.backend as be
-
-from optiland.phase import (
-    RadialPhaseProfile,
-    HeightProfile,
-    GridPhaseProfile,
-    ConstantPhaseProfile,
-)
+from optiland import optic
+from optiland.materials import IdealMaterial
 
 # Set backend
 be.set_backend("numpy")
