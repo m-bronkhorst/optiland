@@ -1,1 +1,5 @@
 /.vscode
+uv.lock
+.python-version
+**/__pycache__/
+src
