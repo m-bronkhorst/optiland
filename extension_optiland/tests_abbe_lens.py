@@ -6,16 +6,18 @@ Note: when using the custom Optiland package, make sure the environment uses the
 """
 
 import optiland.backend as be
+import torch
 from optiland import optic
 from optiland.materials import IdealMaterial
 from optiland.rays import RealRays
 from optiland.utils import resolve_fields
+from matplotlib import pyplot as plt
 
 from params_module import InputParams
 
 # set backend
 BACKEND = "torch"  # "torch"or "numpy"
-HARDWARE = "cuda"  # "cpu" or "cuda"
+HARDWARE = "cpu"  # "cpu" or "cuda"
 be.set_backend(BACKEND)
 be.set_device(HARDWARE)
 if BACKEND == "torch":
@@ -584,6 +586,30 @@ def test_4f_system(n1: float, n2: float, angle_x: float, angle_y: float):
     print("Passed all tests for 4f system with two Abbe lenses.")
 
 
+def plot_smooth_tophat():
+    """Plot the smooth tophat function for visualization."""
+
+    x = be.linspace(-5, 5, 1000)
+    L = 1.0
+    x0 = 0.7
+    K_values = [1.0, 2.0, 5.0, 10.0, 20.0]
+    for K in K_values:
+        amp = L / ((1 / (1 + be.exp(K * x0))) - (1 / (1 + be.exp(-K * x0))))
+        y = amp * (
+            +be.nn.functional.sigmoid(K * (x - x0))
+            - be.nn.functional.sigmoid(K * (x + x0))
+        )
+        plt.plot(x.detach().numpy(), y.detach().numpy(), label=f"K={K:g}")
+
+    plt.plot([-5, -1, -1, 1, 1, 5], [0, 0, 1, 1, 0, 0], "k--", label="Valid rays")
+    plt.title("Smooth Tophat Function")
+    plt.xlabel("x")
+    plt.ylabel("Amplitude")
+    plt.grid()
+    plt.legend()
+    plt.show()
+
+
 if __name__ == "__main__":
     n1, n2 = 1.0, 1.0
     angle_x, angle_y = 0.0, 0.0
@@ -643,3 +669,5 @@ if __name__ == "__main__":
 
     n1, n2, angle_x, angle_y = 1.2, 0.9, 0.0, 10.0
     test_4f_system(n1, n2, angle_x, angle_y)
+
+    plot_smooth_tophat()
