@@ -34,6 +34,7 @@ class InputParams:
     microbead_diameter: float = 0.01  # Diameter of the microbead in millimeters
     immersion_IOR: float = 1.33  # Index of refraction of the medium (water)
     coverslip_presence: bool = False  # Whether the coverslip is present or not
+    defocus_factor: float = 0.0  # Defocus factor for the objective lens
     # Second lens parameters
     second_lens_IOR: float = 1.0  # Index of refraction of the second lens
     dist_lenses: float = (
