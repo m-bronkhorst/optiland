@@ -376,7 +376,7 @@ def create_cover_slip_4f_system(params: InputParams = InputParams()):
         index=3,
         surface_type="abbe_lens",
         f=f1,
-        thickness=f1 ,#+ f2,
+        thickness=f1,
         is_stop=True,
         material=IdealMaterial(n=immersion_IOR),
     )  # Objective lens
@@ -509,7 +509,7 @@ def generate_4fcoverslip_phase(params: InputParams = InputParams(), num_points: 
     optical_setup = create_defocus_objective(params=params, defocus_distance=defocus_factor*params.objective_f/params.magnification)
 
     # Set ray aimer
-    optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-6)
+    optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
     
     # Determine the input field 
     field = resolve_fields(optical_setup, "all")
@@ -522,28 +522,16 @@ def generate_4fcoverslip_phase(params: InputParams = InputParams(), num_points: 
     r = np.hypot(X, Y)
 
     R = _compute_objective_diameter(params) / 2     # physical lens radius
-    f1 = params.objective_f / params.magnification  # source-to-lens distance (f1 in your code)
+    f1 = params.objective_f / params.magnification  # source-to-lens distance
     sin_max = params.objective_NA / params.immersion_IOR
 
-    # Only the unit disk in ASM coordinates is physical. Mask before mapping.
+    # Keep only the in-pupil points
     inside = r <= 1.0
+    Xi, Yi = X[inside], Y[inside]
 
-    # Keep only the in-pupil points; the rest never reach the mapping and yield errors
-    Xi, Yi, ri = X[inside], Y[inside], r[inside]
-
-    # Sample such that the rays are uniformly distributed in the pupil plane
-    sin_t = sin_max * ri
-    if np.any(sin_t > 1.0):
-        raise ValueError("sin_max * r exceeds 1; NA / immersion_IOR is too large.")
-
-    theta = np.arcsin(sin_t)
-    rho = f1 * np.tan(theta)  # Since optiland samples rays on the physical lens, not the pupil plane
-
-    # rho / r, with the r -> 0 limit f1 * sin_max
-    scale = np.where(ri > 0, rho / np.where(ri > 0, ri, 1.0), f1 * sin_max)
-
-    PX_in = Xi * scale / R
-    PY_in = Yi * scale / R
+    # Sample points in entrance pupil points such that rays are sampled uniformly in the back focal plane
+    PX_in = f1 * be.tan(be.arcsin(-Xi * sin_max)) / R
+    PY_in = f1 * be.tan(be.arcsin(-Yi * sin_max)) / R
 
     # Edge check: in-pupil points must map inside the physical lens
     max_rho = np.max(np.hypot(PX_in, PY_in))
@@ -558,37 +546,44 @@ def generate_4fcoverslip_phase(params: InputParams = InputParams(), num_points: 
     opd_ref = float(be.to_numpy(chief.opd).ravel()[0])
 
     # Trace only the in-pupil points
-    rays = optical_setup.trace_generic(Px=Xi, Py=Yi, Hx=field[0], Hy=field[1], wavelength=params.wavelength)
-    # rays = optical_setup.trace_generic(Px=PX_in, Py=PY_in, Hx=field[0], Hy=field[1], wavelength=params.wavelength)
+    # rays = optical_setup.trace_generic(Px=Xi, Py=Yi, Hx=field[0], Hy=field[1], wavelength=params.wavelength)
+    # rays = optical_setup.trace(Hx=field[0], Hy=field[1], wavelength=params.wavelength, num_rays=num_points, distribution="uniform")
+    rays = optical_setup.trace_generic(Px=PX_in, Py=PY_in, Hx=field[0], Hy=field[1], wavelength=params.wavelength)
     opd_in = np.asarray(be.to_numpy(rays.opd)).ravel()
 
-    # Scatter back onto the square grid; outside the pupil stays NaN
+    # Scatter back onto a square grid, rays outside the pupil stay NaN
     opd_full = np.full(X.shape, np.nan)
     opd_full[inside] = opd_in - opd_ref
 
     setup_phase_map = 2 * np.pi * opd_full / (params.wavelength * 1e-3)
     pupil_x = X
+
+    setup_opd = wavefront.OPD(optical_setup, field=(field[0], field[1]), wavelength=params.wavelength, afocal=True, distribution="uniform", num_rays=num_points)
+    setup_opd.view()
+    setup_opd = setup_opd.generate_opd_map()
+    print(setup_opd)
+    # setup_phase_map = 2 * np.pi * setup_opd["z"]
     
     # Generate phase pattern for coverslip aberration correction
-    # ASM_phase = propagation(
-    #     shape=(num_points, num_points),
-    #     extent=2,
-    #     wavelength=params.wavelength * u.um,
-    #     numerical_aperture=params.objective_NA,
-    #     distance=defocus_factor* params.objective_f * u.mm,
-    #     refractive_index=params.immersion_IOR,
-    # )
-    ASM_phase = cover_slip_aberration_phase_pattern(
-        pupil_shape = (num_points, num_points),
-        pupil_extent = 2,
-        numerical_aperture = params.objective_NA,
-        wavelength = params.wavelength * u.um,
-        expected_index = params.coverslip_IOR,
-        expected_plate_thickness = 0.0 * u.mm,
-        aberration_index = params.coverslip_IOR,
-        aberration_thickness = params.coverslip_thickness * u.mm,
-        refractive_index_medium = params.immersion_IOR,
+    ASM_phase = propagation(
+        shape=(num_points, num_points),
+        extent=2,
+        wavelength=params.wavelength * u.um,
+        numerical_aperture=params.objective_NA,
+        distance=defocus_factor* params.objective_f * u.mm,
+        refractive_index=params.immersion_IOR,
     )
+    # ASM_phase = cover_slip_aberration_phase_pattern(
+    #     pupil_shape = (num_points, num_points),
+    #     pupil_extent = 2,
+    #     numerical_aperture = params.objective_NA,
+    #     wavelength = params.wavelength * u.um,
+    #     expected_index = params.coverslip_IOR,
+    #     expected_plate_thickness = 0.0 * u.mm,
+    #     aberration_index = params.coverslip_IOR,
+    #     aberration_thickness = params.coverslip_thickness * u.mm,
+    #     refractive_index_medium = params.immersion_IOR,
+    # )
     # ASM_phase = radial_pca_aberration_correction(
     #     pupil_shape=(num_points, num_points),
     #     wavelength=params.wavelength * u.um,
@@ -653,10 +648,106 @@ def generate_4fcoverslip_phase(params: InputParams = InputParams(), num_points: 
     # ASM_phase_section = ASM_phase_section - be.min(ASM_phase_section)
 
     # For debugging purposes, visualize the cross-section of the phase patterns from both methods
-    # plt.figure(figsize=(8, 6))
+    # plt.figure(figsize=(5, 5))
     # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
     # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
     # plt.title("Phase pattern from 4f system with coverslip")
+    # plt.legend()
+    # plt.xlabel("Pupil x (-)")
+    # plt.ylabel(r"$\varphi$ (rad)")
+    # plt.show()
+
+    return setup_phase_section, ASM_phase_section, pupil_x, setup_phase_map
+
+def generate_coverslip_phase(params: InputParams = InputParams(), num_points: int = 129):
+    assert (num_points % 2) == 1, "num_points must be an odd number to ensure a central point in the grid."
+    # Create an optical system
+    optical_setup = create_cover_slip_4f_system(params=params) #if params.coverslip_thickness > 0 or params.coverslip_IOR != params.immersion_IOR else create_4f_system(params=params)
+    # optical_setup = create_defocus_objective(params=params, defocus_distance=defocus_factor*params.objective_f/params.magnification)
+    
+    # Set ray aimer, this is essential for an accurate pahse pattern.
+    # The ray aimer ensures that the rays end up on the correct positions, which is crucial when comparing patterns
+    optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
+
+    # Determine the input field 
+    field = resolve_fields(optical_setup, "all")
+    field = field[0].coord
+
+    # Determine phase pattern for the optical setup
+    setup_opd = wavefront.OPD(optical_setup, field=(field[0], field[1]), wavelength=params.wavelength, afocal=True, distribution="uniform", num_rays=num_points)
+    setup_opd = setup_opd.generate_opd_map(num_points)
+    pupil_x = setup_opd["x"]
+
+    # Set the NaN numbers to zero
+    pupil_mask = np.isfinite(setup_opd["z"])
+    setup_phase_mask = np.where(pupil_mask, setup_opd["z"], 0.0)
+
+    # Convert the OPD to phase in radians (OPD is already divided by wavelength and thus dimensionless)
+    setup_phase_map = - 2 * np.pi * setup_phase_mask
+    
+    ASM_phase = cover_slip_aberration_phase_pattern(
+        pupil_shape = (num_points, num_points),
+        pupil_extent = 2,
+        numerical_aperture = params.objective_NA,
+        wavelength = params.wavelength * u.um,
+        expected_index = params.coverslip_IOR,
+        expected_plate_thickness = 0.0 * u.mm,
+        aberration_index = params.coverslip_IOR,
+        aberration_thickness = params.coverslip_thickness * u.mm,
+        refractive_index_medium = params.immersion_IOR,
+    )
+
+    # Apply the same zero mask that is applied to the other phase map
+    ASM_phase_map = np.where(pupil_mask, ASM_phase, 0.0)
+
+    # Subtract offset from pupil if present
+    if be.sum(ASM_phase_map) != 0:
+        center_ASM_phase = ASM_phase_map[int((num_points // 2) + 1), int((num_points // 2) + 1)]
+        ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] = ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] - center_ASM_phase
+
+    # Plot the colormaps of both phase patterns for visual comparison
+    # vals = np.concatenate([ASM_phase_map[np.isfinite(ASM_phase_map)],
+    #                     setup_phase_map[np.isfinite(setup_phase_map)]])
+    # vmin, vmax = float(vals.min()), float(vals.max())
+    # if vmax - vmin < 1e-12:
+    #     vmin, vmax = vmin - 1e-3, vmax + 1e-3
+
+    # fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+    # asm_plot = axes[0].imshow(
+    #     ASM_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
+    # )
+    # axes[0].set_title("Coverslip aberration phase pattern")
+    # axes[0].set_xlabel("Pupil x (-)")
+    # axes[0].set_ylabel("Pupil y (-)")
+
+    # axes[1].imshow(
+    #     setup_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
+    # )
+    # fig.subplots_adjust(right=0.88)
+    # cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
+    # cbar = fig.colorbar(asm_plot, cax=cbar_ax)
+    # cbar.set_label(r"$\varphi$ (rad)")
+    # axes[1].set_title("Optiland setup phase pattern")
+    # axes[1].set_xlabel("Pupil x (-)")
+    # plt.show()
+
+    # Take cross-section along the center of the phase patterns
+    center_index = int(num_points // 2 + 1)
+    setup_phase_section = setup_phase_map[center_index, :]
+    ASM_phase_section = ASM_phase_map[center_index, :]
+    pupil_x = pupil_x[center_index, :]
+
+    # Remove NaN values from both phase patterns to ensure valid comparison
+    valid_points = ~be.isnan(setup_phase_section)
+    setup_phase_section = setup_phase_section[valid_points]
+    ASM_phase_section = ASM_phase_section[valid_points]
+    pupil_x = pupil_x[valid_points]
+
+    # For debugging purposes, visualize the cross-section of the phase patterns from both methods
+    # plt.figure(figsize=(5, 5))
+    # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
+    # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
+    # plt.title(f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness")
     # plt.legend()
     # plt.xlabel("Pupil x (-)")
     # plt.ylabel(r"$\varphi$ (rad)")
@@ -742,7 +833,7 @@ def compare_phase_coverslips(
             params.defocus_factor = value
             curve_label = f"{value:.2f}"
         # Compute the phase using both the ray tracer and the angular spectrum method (ASM) and plot the difference
-        phase_setup, phase_ASM, pupil_x, _ = generate_4fcoverslip_phase(
+        phase_setup, phase_ASM, pupil_x, _ = generate_coverslip_phase(
             params=params, num_points=num_points
         )
         if use_relative_diff:
@@ -778,17 +869,17 @@ def compare_phase_coverslips(
     figures_dir.mkdir(parents=True, exist_ok=True)
     if vary == "thickness":
         filename = (
-            f"phase_difference_ASM_optiland_thickness_{value_label}mm_"
-            f"IOR_difference_{params.coverslip_IOR - params.immersion_IOR:.3f}_{timestamp}.png"
+            f"phase_difference_ASM_optiland_thickness_{timestamp}_{value_label}mm_"
+            f"IOR_difference_{params.coverslip_IOR - params.immersion_IOR:.3f}.png"
         )
     elif vary == "IOR":
         filename = (
-            f"phase_difference_ASM_optiland_thickness_{params.coverslip_thickness:g}mm_"
-            f"IOR_difference_{value_label}_{timestamp}.png"
+            f"phase_difference_ASM_optiland_thickness_{timestamp}_{params.coverslip_thickness:g}mm_"
+            f"IOR_difference_{value_label}.png"
         )
     elif vary == "defocus":
         filename = (
-            f"phase_difference_ASM_optiland_defocus_{params.defocus_factor:.3f}_{timestamp}.png"
+            f"phase_difference_ASM_optiland_defocus_{timestamp}_{params.defocus_factor:.3f}.png"
         )
     if save_fig:
         plt.savefig(figures_dir / filename, bbox_inches="tight")
@@ -849,7 +940,7 @@ def compare_RMSE_coverslips(params: InputParams | None = None, num_points: int =
             elif vary == "defocus":
                 params.defocus_factor = value
             # Compute the phase using both the ray tracer and the angular spectrum method (ASM) and determine the RMSE of the phase difference
-            phase_setup, phase_ASM, _, _ = generate_4fcoverslip_phase(params=params, num_points=num_points)
+            phase_setup, phase_ASM, _, _ = generate_coverslip_phase(params=params, num_points=num_points)
             phase_difference = np.asarray(phase_setup - phase_ASM, dtype=float)
             rmse_values.append(float(np.sqrt(np.mean(phase_difference**2))))
     finally:
@@ -859,7 +950,7 @@ def compare_RMSE_coverslips(params: InputParams | None = None, num_points: int =
     # create and optionally save the RMSE plot
     plt.plot(values, rmse_values, ".-")
     plt.ylabel("RMSE of phase difference (rad)")
-    plt.title("RMSE between ASM and ray tracing \n phase patterns with offsets removed")
+    plt.title("RMSE between ASM and ray tracing \n phase patterns")
     plt.grid()
     value_label = f"{values.min():g}-{values.max():g}"
     if vary == "thickness":
@@ -922,7 +1013,7 @@ def compare_RMSE_thickness_IOR_colorplot(params: InputParams = InputParams(), nu
             for j, thickness in enumerate(thickness_values):
                 params.coverslip_thickness = thickness
                 # Compute the phase using both the ray tracer and the angular spectrum method (ASM) and determine the RMSE of the phase difference
-                phase_setup, phase_ASM, _, _ = generate_4fcoverslip_phase(params=params, num_points=num_points)
+                phase_setup, phase_ASM, _, _ = generate_coverslip_phase(params=params, num_points=num_points)
                 phase_difference = np.asarray(phase_setup - phase_ASM, dtype=float)
                 rmse_map[i, j] = float(np.sqrt(np.mean(phase_difference**2)))
     finally:
@@ -991,10 +1082,101 @@ if __name__ == "__main__":
     params.defocus_factor = 0.1  # Defocus factor for the optical setup
 
     # Create the optical setup
-    # compare_phase_coverslips_thickness(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.5, 3), use_relative_diff=False, save_fig=True)
-    compare_phase_defocus(params=params, num_points=129, defocus_factor_range=be.linspace(-0.1, 0.1, 9), use_relative_diff=False, save_fig=True)
+    compare_phase_coverslips_thickness(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.5, 5), use_relative_diff=False, save_fig=True)
+    # compare_phase_defocus(params=params, num_points=129, defocus_factor_range=be.linspace(-0.1, 0.1, 5), use_relative_diff=False, save_fig=False)
     # compare_phase_coverslips_IOR(params=params, num_points=129, IOR_difference_range=be.linspace(-0.5, 0.5, 5), save_fig=True)
-    # compare_RMSE_coverslips_thickness(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.5, 20), save_fig=False)
+    compare_RMSE_coverslips_thickness(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.5, 20), save_fig=True)
     # compare_RMSE_coverslips_IOR(params=params, num_points=129, IOR_difference_range=be.linspace(-0.5, 0.5, 20), save_fig=False)
     # compare_RMSE_thickness_IOR_colorplot(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.2, 50), IOR_difference_range=be.linspace(-0.5, 0.5, 50), save_fig=True)
     # x, x_tan, x_sin = check_angle_mapping(params, f1=params.objective_f, R=_compute_objective_diameter(params)/2, num_points=41)
+
+    num_points = 129  # Number of points in the pupil grid (must be odd)
+    assert (num_points % 2) == 1, "num_points must be an odd number to ensure a central point in the grid."
+    # Create an optical system
+    optical_setup = create_cover_slip_4f_system(params=params) #if params.coverslip_thickness > 0 or params.coverslip_IOR != params.immersion_IOR else create_4f_system(params=params)
+    defocus_factor = params.defocus_factor
+    # optical_setup = create_defocus_objective(params=params, defocus_distance=defocus_factor*params.objective_f/params.magnification)
+
+    # Set ray aimer
+    optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
+    
+    # Determine the input field 
+    field = resolve_fields(optical_setup, "all")
+    field = field[0].coord
+
+    setup_opd = wavefront.OPD(optical_setup, field=(field[0], field[1]), wavelength=params.wavelength, afocal=True, distribution="uniform", num_rays=num_points)
+    plt.show()
+    setup_opd = setup_opd.generate_opd_map(num_points)
+    pupil_mask = np.isfinite(setup_opd["z"])
+    setup_phase_mask = np.where(pupil_mask, setup_opd["z"], 0.0)
+    setup_phase_map = - 2 * np.pi * setup_phase_mask
+    pupil_x = setup_opd["x"]
+    
+    ASM_phase = cover_slip_aberration_phase_pattern(
+        pupil_shape = (num_points, num_points),
+        pupil_extent = 2,
+        numerical_aperture = params.objective_NA,
+        wavelength = params.wavelength * u.um,
+        expected_index = params.coverslip_IOR,
+        expected_plate_thickness = 0.0 * u.mm,
+        aberration_index = params.coverslip_IOR,
+        aberration_thickness = params.coverslip_thickness * u.mm,
+        refractive_index_medium = params.immersion_IOR,
+    )
+    
+    ASM_phase_map = np.where(pupil_mask, ASM_phase, 0.0)
+    # Subtract offset from pupil if present
+    if be.sum(ASM_phase_map) != 0:
+        center_ASM_phase = ASM_phase_map[int((num_points // 2) + 1), int((num_points // 2) + 1)]
+        ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] = ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] - center_ASM_phase
+    # ASM_phase_map = ASM_phase_map*disk((num_points, num_points), radius=1, extent=2)
+
+    # vals = np.concatenate([ASM_phase_map[np.isfinite(ASM_phase_map)],
+    #                     setup_phase_map[np.isfinite(setup_phase_map)]])
+    # vmin, vmax = float(vals.min()), float(vals.max())
+    # if vmax - vmin < 1e-12:
+    #     vmin, vmax = vmin - 1e-3, vmax + 1e-3
+
+    # fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+    # asm_plot = axes[0].imshow(
+    #     ASM_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
+    # )
+    # axes[0].set_title("Coverslip aberration phase pattern")
+    # axes[0].set_xlabel("Pupil x (-)")
+    # axes[0].set_ylabel("Pupil y (-)")
+
+    # axes[1].imshow(
+    #     setup_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
+    # )
+    # fig.subplots_adjust(right=0.88)
+    # cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
+    # cbar = fig.colorbar(asm_plot, cax=cbar_ax)
+    # cbar.set_label(r"$\varphi$ (rad)")
+    # axes[1].set_title("Optiland setup phase pattern")
+    # axes[1].set_xlabel("Pupil x (-)")
+    # plt.show()
+
+    # Take cross-section along the center of the phase patterns
+    center_index = int(num_points // 2 + 1)
+    setup_phase_section = setup_phase_map[center_index, :]
+    ASM_phase_section = ASM_phase_map[center_index, :]
+    pupil_x = pupil_x[center_index, :]
+
+    # Remove NaN values from both phase patterns to ensure valid comparison
+    valid_points = ~be.isnan(setup_phase_section)
+    setup_phase_section = setup_phase_section[valid_points]
+    ASM_phase_section = ASM_phase_section[valid_points]
+    pupil_x = pupil_x[valid_points]
+
+    # Subtract offset from both phase patterns to center them around zero
+    # ASM_phase_section = ASM_phase_section - be.min(ASM_phase_section)
+
+    # For debugging purposes, visualize the cross-section of the phase patterns from both methods
+    # plt.figure(figsize=(5, 5))
+    # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
+    # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
+    # plt.title(f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness")
+    # plt.legend()
+    # plt.xlabel("Pupil x (-)")
+    # plt.ylabel(r"$\varphi$ (rad)")
+    # plt.show()
