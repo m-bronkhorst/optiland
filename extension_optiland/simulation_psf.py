@@ -9,6 +9,7 @@ from optiland import analysis, optic, psf, wavefront
 from optiland.materials import IdealMaterial
 from params_module import InputParams
 from private_openwfs.utilities.aberration_correction import cover_slip_aberration_phase_pattern, radial_pca_aberration_correction
+from openwfs.utilities.patterns import coordinate_range
 from openwfs.utilities.patterns import disk, propagation
 import astropy.units as u
 
@@ -390,7 +391,8 @@ def create_cover_slip_4f_system(params: InputParams = InputParams()):
     # )  # Second lens
 
     # Screen surface
-    system.surfaces.add(index=4, radius=be.inf, material=IdealMaterial(n=immersion_IOR))
+    system.surfaces.add(index=4, radius=be.inf, material=IdealMaterial(n=immersion_IOR))#, thickness=0.0, is_stop=True)
+    # system.surfaces.add(index=5, radius=be.inf, material=IdealMaterial(n=immersion_IOR))
 
     return system
 
@@ -812,8 +814,8 @@ def compare_phase_coverslips(
         raise ValueError("variation_range must contain at least one value")
 
     plt.figure(figsize=(4, 4))
-    titles = {"thickness": "Coverslip thickness",
-        "IOR": "Coverslip IOR",
+    titles = {"thickness": "Coverslip thickness \n aberration",
+        "IOR": "Coverslip IOR \n aberration",
         "defocus": "Defocus factor"}
     folders = {"thickness": "coverslip_thickness", "IOR": "coverslip_IOR", "defocus": "defocus_factor"}
     # Create a unique timestamp for the filename to avoid overwriting previous figures
@@ -954,7 +956,7 @@ def compare_RMSE_coverslips(params: InputParams | None = None, num_points: int =
     plt.grid()
     value_label = f"{values.min():g}-{values.max():g}"
     if vary == "thickness":
-        plt.xlabel("Coverslip thickness (mm)")
+        plt.xlabel("Coverslip thickness aberration(mm)")
         subdir = "coverslip_thickness_RMSE"
         filename = f"phase_RMSE_ASM_optiland_thickness_{value_label}mm_IOR_difference_{n_difference:.3f}_{timestamp}.png"
     elif vary == "IOR":
@@ -1077,20 +1079,21 @@ if __name__ == "__main__":
     params.immersion_IOR = 1.334  # Index of refraction of the immersion medium (water)
     params.objective_NA = 0.8
     params.objective_f = 2  # Focal length of the objective lens in millimeters, took the LUPLAPO25XS working distance
-    params.coverslip_thickness = 0.17  # Thickness of the coverslip in millimeters
+    params.coverslip_thickness = 0.50  # Thickness of the coverslip in millimeters
     params.coverslip_IOR = 1.515  # Index of refraction of the coverslip
     params.defocus_factor = 0.1  # Defocus factor for the optical setup
 
+    num_points = 129  # Number of points in the pupil grid (must be odd)
+
     # Create the optical setup
-    compare_phase_coverslips_thickness(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.5, 5), use_relative_diff=False, save_fig=True)
-    # compare_phase_defocus(params=params, num_points=129, defocus_factor_range=be.linspace(-0.1, 0.1, 5), use_relative_diff=False, save_fig=False)
-    # compare_phase_coverslips_IOR(params=params, num_points=129, IOR_difference_range=be.linspace(-0.5, 0.5, 5), save_fig=True)
-    compare_RMSE_coverslips_thickness(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.5, 20), save_fig=True)
-    # compare_RMSE_coverslips_IOR(params=params, num_points=129, IOR_difference_range=be.linspace(-0.5, 0.5, 20), save_fig=False)
-    # compare_RMSE_thickness_IOR_colorplot(params=params, num_points=129, coverslip_thickness_range=be.linspace(0.0, 0.2, 50), IOR_difference_range=be.linspace(-0.5, 0.5, 50), save_fig=True)
+    # compare_phase_coverslips_thickness(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.5, 5), use_relative_diff=False, save_fig=False)
+    # compare_phase_defocus(params=params, num_points=num_points, defocus_factor_range=be.linspace(-0.1, 0.1, 5), use_relative_diff=False, save_fig=False)
+    # compare_phase_coverslips_IOR(params=params, num_points=num_points, IOR_difference_range=be.linspace(-0.5, 0.5, 5), save_fig=True)
+    # compare_RMSE_coverslips_thickness(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.5, 20), save_fig=False)
+    # compare_RMSE_coverslips_IOR(params=params, num_points=num_points, IOR_difference_range=be.linspace(-0.5, 0.5, 20), save_fig=False)
+    # compare_RMSE_thickness_IOR_colorplot(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.2, 50), IOR_difference_range=be.linspace(-0.5, 0.5, 50), save_fig=True)
     # x, x_tan, x_sin = check_angle_mapping(params, f1=params.objective_f, R=_compute_objective_diameter(params)/2, num_points=41)
 
-    num_points = 129  # Number of points in the pupil grid (must be odd)
     assert (num_points % 2) == 1, "num_points must be an odd number to ensure a central point in the grid."
     # Create an optical system
     optical_setup = create_cover_slip_4f_system(params=params) #if params.coverslip_thickness > 0 or params.coverslip_IOR != params.immersion_IOR else create_4f_system(params=params)
@@ -1111,10 +1114,25 @@ if __name__ == "__main__":
     setup_phase_mask = np.where(pupil_mask, setup_opd["z"], 0.0)
     setup_phase_map = - 2 * np.pi * setup_phase_mask
     pupil_x = setup_opd["x"]
+
+    # Add a correction such that the coords of the pupil are the same for the pupil coords of optiland
+    coord_extent = 0 #2 / (num_points - 1)
+
+    ASM_grid = coordinate_range(num_points, extent=2+coord_extent)
+    ASM_pupil_x = ASM_grid[0].T
+    print(f"Number of non-zero differences in the pupil x coordinates: {np.sum(pupil_x[0] - ASM_pupil_x[0] != 0 )}")
     
+    plt.figure(figsize=(5, 5))
+    plt.plot(pupil_x[0] - ASM_pupil_x[0], ".-")
+    # plt.plot(pupil_x[0], ASM_pupil_x[0], ".-")
+    plt.xlabel("Index (-)")
+    plt.ylabel("Pupil x (-)")
+    plt.title(r"$x_{\text{optiland}}$ - $x_{\text{ASM}}$")
+    plt.show()
+
     ASM_phase = cover_slip_aberration_phase_pattern(
         pupil_shape = (num_points, num_points),
-        pupil_extent = 2,
+        pupil_extent = 2 + coord_extent,
         numerical_aperture = params.objective_NA,
         wavelength = params.wavelength * u.um,
         expected_index = params.coverslip_IOR,
@@ -1129,32 +1147,32 @@ if __name__ == "__main__":
     if be.sum(ASM_phase_map) != 0:
         center_ASM_phase = ASM_phase_map[int((num_points // 2) + 1), int((num_points // 2) + 1)]
         ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] = ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] - center_ASM_phase
-    # ASM_phase_map = ASM_phase_map*disk((num_points, num_points), radius=1, extent=2)
 
-    # vals = np.concatenate([ASM_phase_map[np.isfinite(ASM_phase_map)],
-    #                     setup_phase_map[np.isfinite(setup_phase_map)]])
-    # vmin, vmax = float(vals.min()), float(vals.max())
-    # if vmax - vmin < 1e-12:
-    #     vmin, vmax = vmin - 1e-3, vmax + 1e-3
+    # Plot figure
+    vals = np.concatenate([ASM_phase_map[np.isfinite(ASM_phase_map)],
+                        setup_phase_map[np.isfinite(setup_phase_map)]])
+    vmin, vmax = float(vals.min()), float(vals.max())
+    if vmax - vmin < 1e-12:
+        vmin, vmax = vmin - 1e-3, vmax + 1e-3
 
-    # fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
-    # asm_plot = axes[0].imshow(
-    #     ASM_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
-    # )
-    # axes[0].set_title("Coverslip aberration phase pattern")
-    # axes[0].set_xlabel("Pupil x (-)")
-    # axes[0].set_ylabel("Pupil y (-)")
+    fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+    asm_plot = axes[0].imshow(
+        ASM_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
+    )
+    axes[0].set_title("Coverslip aberration phase pattern")
+    axes[0].set_xlabel("Pupil x (-)")
+    axes[0].set_ylabel("Pupil y (-)")
 
-    # axes[1].imshow(
-    #     setup_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
-    # )
-    # fig.subplots_adjust(right=0.88)
-    # cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
-    # cbar = fig.colorbar(asm_plot, cax=cbar_ax)
-    # cbar.set_label(r"$\varphi$ (rad)")
-    # axes[1].set_title("Optiland setup phase pattern")
-    # axes[1].set_xlabel("Pupil x (-)")
-    # plt.show()
+    axes[1].imshow(
+        setup_phase_map, cmap="viridis", origin="lower", extent=(-1, 1, -1, 1), vmin=vmin, vmax=vmax
+    )
+    fig.subplots_adjust(right=0.88)
+    cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
+    cbar = fig.colorbar(asm_plot, cax=cbar_ax)
+    cbar.set_label(r"$\varphi$ (rad)")
+    axes[1].set_title("Optiland setup phase pattern")
+    axes[1].set_xlabel("Pupil x (-)")
+    plt.show()
 
     # Take cross-section along the center of the phase patterns
     center_index = int(num_points // 2 + 1)
@@ -1168,15 +1186,13 @@ if __name__ == "__main__":
     ASM_phase_section = ASM_phase_section[valid_points]
     pupil_x = pupil_x[valid_points]
 
-    # Subtract offset from both phase patterns to center them around zero
-    # ASM_phase_section = ASM_phase_section - be.min(ASM_phase_section)
-
     # For debugging purposes, visualize the cross-section of the phase patterns from both methods
-    # plt.figure(figsize=(5, 5))
+    plt.figure(figsize=(5, 5))
     # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
     # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
-    # plt.title(f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness")
-    # plt.legend()
-    # plt.xlabel("Pupil x (-)")
-    # plt.ylabel(r"$\varphi$ (rad)")
-    # plt.show()
+    plt.plot(pupil_x, ASM_phase_section - setup_phase_section, label=r"$\varphi_{\text{ASM}}$ - $\varphi_{\text{optiland}}$", color="blue")
+    plt.title(f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness")
+    plt.legend()
+    plt.xlabel("Pupil x (-)")
+    plt.ylabel(r"$\varphi$ (rad)")
+    plt.show()
