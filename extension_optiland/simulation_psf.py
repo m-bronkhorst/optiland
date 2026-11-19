@@ -375,20 +375,22 @@ def create_cover_slip_4f_system(params: InputParams = InputParams()):
 
     system.surfaces.add(
         index=3,
+        # radius=be.inf,
         surface_type="abbe_lens",
         f=f1,
+        thickness=0,
+        # is_stop=True,
+        material=IdealMaterial(n=immersion_IOR),
+    )  # Objective lens
+    system.surfaces.add(
+        index=4,
+        radius=be.inf,
+        surface_type="plane",
+        # f=f1,
         thickness=f1,
         is_stop=True,
         material=IdealMaterial(n=immersion_IOR),
     )  # Objective lens
-    # system.surfaces.add(
-    #     index=4,
-    #     surface_type="plane",
-    #     f=f1,
-    #     thickness=f1,
-    #     is_stop=True,
-    #     material=IdealMaterial(n=immersion_IOR),
-    # )  # Objective lens
 
     # system.surfaces.add(
     #     index=2,
@@ -399,7 +401,7 @@ def create_cover_slip_4f_system(params: InputParams = InputParams()):
     # )  # Second lens
 
     # Screen surface
-    system.surfaces.add(index=4, radius=be.inf, material=IdealMaterial(n=immersion_IOR))#, thickness=f1, is_stop=True)
+    system.surfaces.add(index=5, radius=be.inf, material=IdealMaterial(n=immersion_IOR))#, thickness=f1, is_stop=True)
     # system.surfaces.add(index=5, radius=be.inf, material=IdealMaterial(n=immersion_IOR))
 
     return system
@@ -1091,7 +1093,7 @@ if __name__ == "__main__":
     params.coverslip_IOR = 1.515  # Index of refraction of the coverslip
     params.defocus_factor = 0.1  # Defocus factor for the optical setup
 
-    num_points = 329  # Number of points in the pupil grid (must be odd)
+    num_points = 129  # Number of points in the pupil grid (must be odd)
 
     # Create the optical setup
     # compare_phase_coverslips_thickness(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.5, 5), use_relative_diff=False, save_fig=True)
@@ -1107,7 +1109,7 @@ if __name__ == "__main__":
     optical_setup = create_cover_slip_4f_system(params=params) #if params.coverslip_thickness > 0 or params.coverslip_IOR != params.immersion_IOR else create_4f_system(params=params)
     defocus_factor = params.defocus_factor
     # optical_setup = create_defocus_objective(params=params, defocus_distance=defocus_factor*params.objective_f/params.magnification)
-    optical_setup.draw(num_rays=5)
+    # optical_setup.draw(num_rays=5)
 
     # Set ray aimer
     optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
@@ -1126,7 +1128,7 @@ if __name__ == "__main__":
 
 
     # Add a correction such that the coords of the pupil are the same for the pupil coords of optiland
-    coord_extent = 0#2 / (num_points - 1)
+    coord_extent = 0 #2 / (num_points - 1)
 
     ASM_grid = coordinate_range(num_points, extent=2+coord_extent)
     ASM_pupil_x = ASM_grid[0].T
@@ -1136,8 +1138,8 @@ if __name__ == "__main__":
     plt.plot(pupil_x[0] - ASM_pupil_x[0], ".-")
     # plt.plot(pupil_x[0], ASM_pupil_x[0], ".-")
     plt.xlabel("Index (-)")
-    plt.ylabel("Pupil x (-)")
-    plt.title(r"$x_{\text{optiland}}$ - $x_{\text{ASM}}$")
+    plt.ylabel(r"$x_{\text{optiland}}$ - $x_{\text{ASM}}$ (m)")
+    plt.title("Difference between pupil x \n coordinates of Optiland and ASM")
     plt.show()
 
     ASM_phase = cover_slip_aberration_phase_pattern(
@@ -1200,7 +1202,7 @@ if __name__ == "__main__":
     plt.figure(figsize=(5, 5))
     # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
     # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
-    plt.plot(pupil_x, ASM_phase_section - setup_phase_section, label=r"$\varphi_{\text{ASM}}$ - $\varphi_{\text{optiland}}$", color="blue")
+    plt.plot(pupil_x, setup_phase_section - ASM_phase_section, label=r"$\varphi_{\text{ASM}}$ - $\varphi_{\text{optiland}}$", color="blue")
     plt.title(f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness")
     plt.legend()
     plt.xlabel("Pupil x (-)")
