@@ -1155,6 +1155,7 @@ if __name__ == "__main__":
     )
     
     ASM_phase_map = np.where(pupil_mask, ASM_phase, 0.0)
+
     # Subtract offset from pupil if present
     if be.sum(ASM_phase_map) != 0:
         center_ASM_phase = ASM_phase_map[int((num_points // 2) + 1), int((num_points // 2) + 1)]
@@ -1192,17 +1193,11 @@ if __name__ == "__main__":
     ASM_phase_section = ASM_phase_map[center_index, :]
     pupil_x = pupil_x[center_index, :]
 
-    # Remove NaN values from both phase patterns to ensure valid comparison
-    # valid_points = ~be.isnan(setup_phase_section)
-    # setup_phase_section = setup_phase_section[valid_points]
-    # ASM_phase_section = ASM_phase_section[valid_points]
-    # pupil_x = pupil_x[valid_points]
-
     # For debugging purposes, visualize the cross-section of the phase patterns from both methods
     plt.figure(figsize=(5, 5))
     # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
     # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
-    plt.plot(pupil_x, setup_phase_section - ASM_phase_section, label=r"$\varphi_{\text{ASM}}$ - $\varphi_{\text{optiland}}$", color="blue")
+    plt.plot(pupil_x, setup_phase_section - ASM_phase_section, label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$", color="blue")
     plt.title(f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness")
     plt.legend()
     plt.xlabel("Pupil x (-)")
