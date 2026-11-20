@@ -14,14 +14,16 @@ from optiland.utils import resolve_fields
 from matplotlib import pyplot as plt
 
 from params_module import InputParams
+from line_profiler import profile
 
 # set backend
-BACKEND = "torch"  # "torch"or "numpy"
+BACKEND = "numpy"  # "torch"or "numpy"
 HARDWARE = "cpu"  # "cpu" or "cuda"
 be.set_backend(BACKEND)
-be.set_device(HARDWARE)
+
 if BACKEND == "torch":
     be.grad_mode.enable()
+    be.set_device(HARDWARE)
 
 be.set_precision("float64")
 
@@ -460,7 +462,7 @@ def test_lens_law_positive(n1: float, n2: float):
     ), "Direction cosines do not sum to 1."
     print("Passed all tests for lens law with a single Abbe lens.")
 
-
+@profile
 def test_4f_system(n1: float, n2: float, angle_x: float, angle_y: float):
     """Test the 4f system with two Abbe lenses."""
     params = InputParams(
