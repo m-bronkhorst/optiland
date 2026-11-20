@@ -159,7 +159,7 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     print(f" Distance betwen BFP and lens: {back_focal_plane_loc - optical_setup.surfaces.surfaces[-3].z} mm, focal length: {params.objective_f} mm")
 
     # Add a correction such that the coords of the pupil are the same for the pupil coords of optiland
-    coord_extent = 0 #2 / (num_points - 1)
+    coord_extent = 0
 
     ASM_grid = coordinate_range(num_points, extent=2+coord_extent)
     ASM_pupil_x = ASM_grid[0].T
@@ -242,7 +242,7 @@ def generate_coverslip_phase(params: InputParams = InputParams(), num_points: in
     
     # Set ray aimer, this is essential for an accurate pahse pattern.
     # The ray aimer ensures that the rays end up on the correct positions, which is crucial when comparing patterns
-    optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
+    optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=50, tol=1e-9)
 
     # Determine the input field 
     field = resolve_fields(optical_setup, "all")
@@ -590,9 +590,9 @@ if __name__ == "__main__":
 
     num_points = 129  # Number of points in the pupil grid (must be odd)
 
-    # OPD_abbe_lens(params=params, num_points=num_points)
+    OPD_abbe_lens(params=params, num_points=num_points)
 
-    compare_phase_coverslips_thickness(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.5, 5), use_relative_diff=False, save_fig=False)
+    # compare_phase_coverslips_thickness(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.5, 5), use_relative_diff=False, save_fig=False)
     # compare_phase_defocus(params=params, num_points=num_points, defocus_factor_range=be.linspace(-0.1, 0.1, 5), use_relative_diff=False, save_fig=False)
     # compare_phase_coverslips_IOR(params=params, num_points=num_points, IOR_difference_range=be.linspace(-0.5, 0.5, 5), save_fig=True)
     # compare_RMSE_coverslips_thickness(params=params, num_points=num_points, coverslip_thickness_range=be.linspace(0.0, 0.5, 20), save_fig=False)
