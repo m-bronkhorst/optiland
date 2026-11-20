@@ -16,6 +16,7 @@ dependencies = [
     "platformdirs>=4.14.5",
     "nidaqmx>=1.7.0",
     "astropy>=8.0.2",
+    "line-profiler>=5.1.0",
 ]
 
 [project.optional-dependencies]
