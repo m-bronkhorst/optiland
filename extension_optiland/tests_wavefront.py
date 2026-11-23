@@ -115,14 +115,14 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
 
     # Set ray aimer
     optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
-    optical_setup.draw(num_rays=9)
+    # optical_setup.draw(num_rays=9)
 
     # Determine the input field
     field = resolve_fields(optical_setup, "all")
 
-    SpotDiagram(
-        optical_setup, distribution="uniform", num_rings=15, coordinates="global"
-    ).view()
+    # SpotDiagram(
+    #     optical_setup, distribution="uniform", num_rings=15, coordinates="global"
+    # ).view()
 
     # Compute the OPD using the wavefront module
     setup_opd = wavefront.OPD(
@@ -149,15 +149,6 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     back_focal_plane_loc = back_focal_plane_loc[0]
     entrance_pupil_loc = optical_setup.paraxial.entrance_pupil_point_gcs()
     entrance_pupil_loc = entrance_pupil_loc[-1][0]
-    print(
-        f"BFP z-position: {back_focal_plane_loc}, entrance pupil z-position: {entrance_pupil_loc} mm"
-    )
-    print(
-        f"Distance between back focal plane and entrance pupil: {back_focal_plane_loc - entrance_pupil_loc} mm"
-    )
-    print(
-        f" Distance betwen BFP and lens: {back_focal_plane_loc - optical_setup.surfaces.surfaces[-3].z} mm, focal length: {params.objective_f} mm"
-    )
 
     # Add a correction such that the ASM coords of the pupil are the same for the pupil coords of optiland
     range = 2
@@ -165,19 +156,16 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     ASM_extent = range + coord_extent
     ASM_grid = coordinate_range(num_points, extent=ASM_extent)
     ASM_pupil_x = ASM_grid[0].T
-    print(
-        f"Number of non-zero differences in the pupil x coordinates: {np.sum(pupil_x[0] - ASM_pupil_x[0] != 0 )}"
-    )
 
-    plt.figure(figsize=(5, 5))
-    plt.plot(be.linspace(0, 1, len(pupil_x[0])), pupil_x[0], ".-", label="Optiland")
-    plt.plot(be.linspace(0, 1, len(ASM_pupil_x[0])), ASM_pupil_x[0], ".-", label="ASM")
-    plt.xlabel("Index (-)")
-    plt.ylabel(r"$x$ coordinates (m)")
-    plt.legend()
-    plt.grid()
-    plt.title("Difference between pupil x \n coordinates of Optiland and ASM")
-    plt.show()
+    # plt.figure(figsize=(5, 5))
+    # plt.plot(be.linspace(0, 1, len(pupil_x[0])), pupil_x[0], ".-", label="Optiland")
+    # plt.plot(be.linspace(0, 1, len(ASM_pupil_x[0])), ASM_pupil_x[0], ".-", label="ASM")
+    # plt.xlabel("Index (-)")
+    # plt.ylabel(r"$x$ coordinates (m)")
+    # plt.legend()
+    # plt.grid()
+    # plt.title("Difference between pupil x \n coordinates of Optiland and ASM")
+    # plt.show()
 
     rays = optical_setup.trace_generic(
         Hx=field[0].coord[0],
@@ -225,34 +213,34 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     if vmax - vmin < 1e-12:
         vmin, vmax = vmin - 1e-3, vmax + 1e-3
 
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
-    asm_plot = axes[0].imshow(
-        ASM_phase_map,
-        cmap="viridis",
-        origin="lower",
-        extent=(-1, 1, -1, 1),
-        vmin=vmin,
-        vmax=vmax,
-    )
-    axes[0].set_title("ASM wavefront")
-    axes[0].set_xlabel("Pupil x (-)")
-    axes[0].set_ylabel("Pupil y (-)")
+    # fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
+    # asm_plot = axes[0].imshow(
+    #     ASM_phase_map,
+    #     cmap="viridis",
+    #     origin="lower",
+    #     extent=(-1, 1, -1, 1),
+    #     vmin=vmin,
+    #     vmax=vmax,
+    # )
+    # axes[0].set_title("ASM wavefront")
+    # axes[0].set_xlabel("Pupil x (-)")
+    # axes[0].set_ylabel("Pupil y (-)")
 
-    axes[1].imshow(
-        setup_phase_map,
-        cmap="viridis",
-        origin="lower",
-        extent=(-1, 1, -1, 1),
-        vmin=vmin,
-        vmax=vmax,
-    )
-    fig.subplots_adjust(right=0.88)
-    cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
-    cbar = fig.colorbar(asm_plot, cax=cbar_ax)
-    cbar.set_label(r"$\varphi$ (rad)")
-    axes[1].set_title("Optiland wavefront")
-    axes[1].set_xlabel("Pupil x (-)")
-    plt.show()
+    # axes[1].imshow(
+    #     setup_phase_map,
+    #     cmap="viridis",
+    #     origin="lower",
+    #     extent=(-1, 1, -1, 1),
+    #     vmin=vmin,
+    #     vmax=vmax,
+    # )
+    # fig.subplots_adjust(right=0.88)
+    # cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
+    # cbar = fig.colorbar(asm_plot, cax=cbar_ax)
+    # cbar.set_label(r"$\varphi$ (rad)")
+    # axes[1].set_title("Optiland wavefront")
+    # axes[1].set_xlabel("Pupil x (-)")
+    # plt.show()
 
     # Take cross-section along the center of the phase patterns
     center_index = int(num_points / 2 + 1)
@@ -261,24 +249,24 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     pupil_x = pupil_x[center_index, :]
 
     # For debugging purposes, visualize the cross-section of the phase patterns from both methods
-    plt.figure(figsize=(5, 5))
+    # plt.figure(figsize=(5, 5))
     # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
     # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
-    plt.plot(
-        pupil_x,
-        setup_phase_section - ASM_phase_section,
-        label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
-        color="blue",
-    )
-    plt.title(
-        f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
-    )
-    plt.legend()
-    plt.xlabel("Pupil x (-)")
-    plt.ylabel(r"$\varphi$ (rad)")
-    plt.show()
+    # plt.plot(
+    #     pupil_x,
+    #     setup_phase_section - ASM_phase_section,
+    #     label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
+    #     color="blue",
+    # )
+    # plt.title(
+    #     f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
+    # )
+    # plt.legend()
+    # plt.xlabel("Pupil x (-)")
+    # plt.ylabel(r"$\varphi$ (rad)")
+    # plt.show()
 
-    return setup_phase_map, ASM_phase_map, pupil_x, pupil_mask
+    return setup_phase_section, ASM_phase_section, pupil_x, setup_phase_map
 
 
 def aperture_versus_coverslip(
@@ -347,13 +335,13 @@ if __name__ == "__main__":
     # )
 
     # Functions to gneerate figures for varying coverslip thickness and IOR
-    # util_fig.compare_phase_coverslips_thickness(
-    #     params=params,
-    #     num_points=num_points,
-    #     coverslip_thickness_range=be.linspace(0.0, 0.5, 5),
-    #     use_relative_diff=False,
-    #     save_fig=False,
-    # )
+    util_fig.compare_phase_coverslips_thickness(
+        params=params,
+        num_points=num_points,
+        coverslip_thickness_range=be.linspace(0.0, 0.5, 5),
+        use_relative_diff=False,
+        save_fig=True,
+    )
     # util_fig.compare_phase_coverslips_IOR(
     #     params=params,
     #     num_points=num_points,
