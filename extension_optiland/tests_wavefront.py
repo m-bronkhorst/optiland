@@ -10,6 +10,7 @@ import optiland.backend as be
 from optiland import optic, wavefront
 from optiland.materials import IdealMaterial
 from optiland.utils import resolve_fields
+from optiland.analysis import SpotDiagram
 import utils.plot_figures as util_fig
 from openwfs.utilities.patterns import coordinate_range
 from params_module import InputParams
@@ -58,17 +59,16 @@ def create_optical_system(params: InputParams = InputParams()):
     system.fields.add(y=0)
 
     system.set_aperture(
-        aperture_type="EPD",
-        value=2
-        * f
-        * params.objective_NA,  # Since f1 is scaled with 1/magnification, the aperture should also be scaled accordingly
+        aperture_type="objectNA",
+        value=params.objective_NA,
+        # aperture_type="float_by_stop_size",
+        # value=2 * f * params.objective_NA,
     )  # Set the aperture to the entrance pupil diameter
 
     # Build the optical setup with surfaces
     system.surfaces.add(
         index=0,
         radius=be.inf,
-        surface_type="plane",
         thickness=(f - coverslip_thickness) / 2,
         material=IdealMaterial(n=immersion_IOR),
     )  # Starting point in medium
@@ -76,7 +76,6 @@ def create_optical_system(params: InputParams = InputParams()):
     system.surfaces.add(
         index=1,
         radius=be.inf,
-        surface_type="plane",
         thickness=coverslip_thickness,
         material=IdealMaterial(n=coverslip_IOR),
     )  # Medium to cover slip
@@ -84,7 +83,6 @@ def create_optical_system(params: InputParams = InputParams()):
     system.surfaces.add(
         index=2,
         radius=be.inf,
-        surface_type="plane",
         thickness=(f - coverslip_thickness) / 2,
         material=IdealMaterial(n=immersion_IOR),
     )  # Cover slip to medium
@@ -104,6 +102,7 @@ def create_optical_system(params: InputParams = InputParams()):
         material=IdealMaterial(n=immersion_IOR),
         thickness=0,
         is_stop=True,
+        surface_type="standard",
     )
     system.surfaces.add(index=5, radius=be.inf, material=IdealMaterial(n=immersion_IOR))
 
@@ -116,21 +115,28 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
 
     # Set ray aimer
     optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
+    optical_setup.draw(num_rays=9)
 
     # Determine the input field
     field = resolve_fields(optical_setup, "all")
-    field = field[0].coord
+
+    SpotDiagram(
+        optical_setup, distribution="uniform", num_rings=15, coordinates="global"
+    ).view()
 
     # Compute the OPD using the wavefront module
     setup_opd = wavefront.OPD(
         optical_setup,
-        field=(field[0], field[1]),
+        field=field[0].coord,  # Assuming a single source
         wavelength=params.wavelength,
         afocal=True,
         distribution="uniform",
         num_rays=num_points,
     )
     setup_opd = setup_opd.generate_opd_map(num_points=num_points)
+    print(
+        f"Maximum OPD value: {np.nanmax(setup_opd['z'])}, minimum OPD value: {np.nanmin(setup_opd['z'])}"
+    )
 
     # Remove NaN values from OPD map
     pupil_mask = np.isfinite(setup_opd["z"])
@@ -153,24 +159,40 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
         f" Distance betwen BFP and lens: {back_focal_plane_loc - optical_setup.surfaces.surfaces[-3].z} mm, focal length: {params.objective_f} mm"
     )
 
-    # Add a correction such that the coords of the pupil are the same for the pupil coords of optiland
-
-    ASM_grid = coordinate_range(num_points, extent=2)
+    # Add a correction such that the ASM coords of the pupil are the same for the pupil coords of optiland
+    range = 2
+    coord_extent = range / (num_points - 1)
+    ASM_extent = range + coord_extent
+    ASM_grid = coordinate_range(num_points, extent=ASM_extent)
     ASM_pupil_x = ASM_grid[0].T
     print(
         f"Number of non-zero differences in the pupil x coordinates: {np.sum(pupil_x[0] - ASM_pupil_x[0] != 0 )}"
     )
 
     plt.figure(figsize=(5, 5))
-    plt.plot(pupil_x[0] - ASM_pupil_x[0], ".-")
+    plt.plot(be.linspace(0, 1, len(pupil_x[0])), pupil_x[0], ".-", label="Optiland")
+    plt.plot(be.linspace(0, 1, len(ASM_pupil_x[0])), ASM_pupil_x[0], ".-", label="ASM")
     plt.xlabel("Index (-)")
-    plt.ylabel(r"$x_{\text{optiland}}$ - $x_{\text{ASM}}$ (m)")
+    plt.ylabel(r"$x$ coordinates (m)")
+    plt.legend()
+    plt.grid()
     plt.title("Difference between pupil x \n coordinates of Optiland and ASM")
     plt.show()
 
+    rays = optical_setup.trace_generic(
+        Hx=field[0].coord[0],
+        Hy=field[0].coord[1],
+        wavelength=params.wavelength,
+        Px=ASM_pupil_x[0],
+        Py=ASM_pupil_x[0],
+    )
+    print(
+        f"Rays x coordinates after tracing: {rays.x}, \n with max: {np.nanmax(rays.x)}, min: {np.nanmin(rays.x)}"
+    )
+
     ASM_phase = cover_slip_aberration_phase_pattern(
         pupil_shape=(num_points, num_points),
-        pupil_extent=2,
+        pupil_extent=ASM_extent,
         numerical_aperture=params.objective_NA,
         wavelength=params.wavelength * u.um,
         expected_index=params.coverslip_IOR,
@@ -259,6 +281,52 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     return setup_phase_map, ASM_phase_map, pupil_x, pupil_mask
 
 
+def aperture_versus_coverslip(
+    params: InputParams, coverslip_thickness_range: np.ndarray, num_points: int = 129
+):
+    # Initialize arrays to store the maximum and minimum x coordinates of the rays
+    max_x = np.zeros(len(coverslip_thickness_range))
+    max_y = np.zeros(len(coverslip_thickness_range))
+
+    # Determine pupil grid to aim at
+    range = 2
+    coord_extent = range / (num_points - 1)
+    pupil_extent = range + coord_extent
+    pupil_grid = coordinate_range(num_points, extent=pupil_extent)
+    pupil_x = pupil_grid[0].T
+
+    # Go through the cover slip thickness values
+    for i, thickness in enumerate(coverslip_thickness_range):
+        # Create an optical system with a coverslip
+        params.coverslip_thickness = thickness
+        optical_setup = create_optical_system(params=params)
+
+        # Set ray aimer
+        optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
+
+        # Determine the input field
+        field = resolve_fields(optical_setup, "all")
+
+        rays = optical_setup.trace_generic(
+            Hx=field[0].coord[0],
+            Hy=field[0].coord[1],
+            wavelength=params.wavelength,
+            Px=pupil_x[0],
+            Py=pupil_x[0],
+        )
+
+        max_x[i] = np.nanmax(rays.x)
+        max_y[i] = np.nanmax(rays.y)
+
+    plt.plot(coverslip_thickness_range, max_y, "r-", label="Max y coordinate")
+    plt.plot(coverslip_thickness_range, max_x, "k--", label="Max x coordinate")
+    plt.title("Aperture vs Coverslip Thickness")
+    plt.xlabel("Coverslip Thickness (mm)")
+    plt.ylabel(r"Max coordinate value (mm)")
+    plt.legend()
+    plt.show()
+
+
 if __name__ == "__main__":
     # Initialize input parameters
     params = InputParams()
@@ -267,12 +335,16 @@ if __name__ == "__main__":
     params.immersion_IOR = 1.334  # Index of refraction of the immersion medium (water)
     params.objective_NA = 0.8
     params.objective_f = 2  # Focal length of the objective lens in millimeters, took the LUPLAPO25XS working distance
-    params.coverslip_thickness = 0.50  # Thickness of the coverslip in millimeters
+    params.coverslip_thickness = 0.30  # Thickness of the coverslip in millimeters
     params.coverslip_IOR = 1.515  # Index of refraction of the coverslip
 
     num_points = 129  # Number of points in the pupil grid (must be odd)
 
     _, _, _, _ = OPD_abbe_lens(params=params, num_points=num_points)
+
+    # aperture_versus_coverslip(
+    #     params, coverslip_thickness_range=be.linspace(0.0, 0.5, 20)
+    # )
 
     # Functions to gneerate figures for varying coverslip thickness and IOR
     # util_fig.compare_phase_coverslips_thickness(
@@ -307,3 +379,37 @@ if __name__ == "__main__":
     #     IOR_difference_range=be.linspace(-0.5, 0.5, 50),
     #     save_fig=True,
     # )
+    # from optiland.optic import Optic
+
+    # class CookeTriplet(Optic):
+    #     def __init__(self):
+    #         super().__init__()
+
+    #         self.surfaces.add(index=0, radius=be.inf, thickness=be.inf)
+    #         self.surfaces.add(
+    #             index=1, radius=22.01359, thickness=3.25896, material="SK16"
+    #         )
+    #         self.surfaces.add(index=2, radius=-435.76044, thickness=6.00755)
+    #         self.surfaces.add(
+    #             index=3, radius=-22.21328, thickness=0.99997, material=("F2", "schott")
+    #         )
+    #         self.surfaces.add(index=4, radius=20.29192, thickness=4.75041, is_stop=True)
+    #         self.surfaces.add(
+    #             index=5, radius=79.68360, thickness=2.95208, material="SK16"
+    #         )
+    #         self.surfaces.add(index=6, radius=-18.39533, thickness=42.20778)
+    #         self.surfaces.add(index=7)
+
+    #         self.set_aperture(aperture_type="float_by_stop_size", value=7.6)
+
+    #         self.fields.set_type(field_type="angle")
+    #         self.fields.add(y=0)
+    #         self.fields.add(y=14)
+    #         self.fields.add(y=20)
+
+    #         self.wavelengths.add(value=0.48)
+    #         self.wavelengths.add(value=0.55, is_primary=True)
+    #         self.wavelengths.add(value=0.65)
+
+    # lens = CookeTriplet()
+    # lens.draw()
