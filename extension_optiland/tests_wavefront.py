@@ -134,9 +134,6 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
         num_rays=num_points,
     )
     setup_opd = setup_opd.generate_opd_map(num_points=num_points)
-    print(
-        f"Maximum OPD value: {np.nanmax(setup_opd['z'])}, minimum OPD value: {np.nanmin(setup_opd['z'])}"
-    )
 
     # Remove NaN values from OPD map
     pupil_mask = np.isfinite(setup_opd["z"])
@@ -167,16 +164,17 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     # plt.title("Difference between pupil x \n coordinates of Optiland and ASM")
     # plt.show()
 
-    rays = optical_setup.trace_generic(
-        Hx=field[0].coord[0],
-        Hy=field[0].coord[1],
-        wavelength=params.wavelength,
-        Px=ASM_pupil_x[0],
-        Py=ASM_pupil_x[0],
-    )
-    print(
-        f"Rays x coordinates after tracing: {rays.x}, \n with max: {np.nanmax(rays.x)}, min: {np.nanmin(rays.x)}"
-    )
+    # For debugging
+    # rays = optical_setup.trace_generic(
+    #     Hx=field[0].coord[0],
+    #     Hy=field[0].coord[1],
+    #     wavelength=params.wavelength,
+    #     Px=ASM_pupil_x[0],
+    #     Py=ASM_pupil_x[0],
+    # )
+    # print(
+    #     f"Rays x coordinates after tracing: {rays.x}, \n with max: {np.nanmax(rays.x)}, min: {np.nanmin(rays.x)}"
+    # )
 
     ASM_phase = cover_slip_aberration_phase_pattern(
         pupil_shape=(num_points, num_points),
@@ -193,23 +191,24 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     ASM_phase_map = np.where(pupil_mask, ASM_phase, 0.0)
 
     # Subtract offset from pupil if present
+    center_index = int(num_points / 2)
     if be.sum(ASM_phase_map) != 0:
-        center_ASM_phase = ASM_phase_map[int((num_points / 2)), int((num_points / 2))]
+        center_ASM_phase = ASM_phase_map[center_index, center_index]
         ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] = (
             ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)]
             - center_ASM_phase
         )
 
     # Plot figure
-    vals = np.concatenate(
-        [
-            ASM_phase_map[np.isfinite(ASM_phase_map)],
-            setup_phase_map[np.isfinite(setup_phase_map)],
-        ]
-    )
-    vmin, vmax = float(vals.min()), float(vals.max())
-    if vmax - vmin < 1e-12:
-        vmin, vmax = vmin - 1e-3, vmax + 1e-3
+    # vals = np.concatenate(
+    #     [
+    #         ASM_phase_map[np.isfinite(ASM_phase_map)],
+    #         setup_phase_map[np.isfinite(setup_phase_map)],
+    #     ]
+    # )
+    # vmin, vmax = float(vals.min()), float(vals.max())
+    # if vmax - vmin < 1e-12:
+    #     vmin, vmax = vmin - 1e-3, vmax + 1e-3
 
     # fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
     # asm_plot = axes[0].imshow(
@@ -241,32 +240,13 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     # plt.show()
 
     # Take cross-section along the center of the phase patterns
-    center_index = int(num_points / 2 + 1)
     setup_phase_section = setup_phase_map[center_index, :]
     ASM_phase_section = ASM_phase_map[center_index, :]
     pupil_x = pupil_x[center_index, :]
 
-    # Check smallest non-zero values to see if there is an offset
-    setup_nonzero = np.abs(
-        setup_phase_section[
-            np.isfinite(setup_phase_section) & (setup_phase_section != 0)
-        ]
-    )
-    ASM_nonzero = np.abs(
-        ASM_phase_section[np.isfinite(ASM_phase_section) & (ASM_phase_section != 0)]
-    )
-    print(
-        "Smallest non-zero setup_phase_section value:",
-        setup_nonzero.min() if setup_nonzero.size else None,
-    )
-    print(
-        "Smallest non-zero ASM_phase_section value:",
-        ASM_nonzero.min() if ASM_nonzero.size else None,
-    )
-
     # For debugging purposes, visualize the cross-section of the phase patterns from both methods
-    colors = ["#FF9D64", "#000000"]
-    plt.figure(figsize=(5, 5))
+    # colors = ["#FF9D64", "#000000"]
+    # plt.figure(figsize=(5, 5))
     # plt.plot(
     #     pupil_x,
     #     ASM_phase_section,
@@ -282,19 +262,19 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     #     label=r"$\varphi_{\text{optiland}}$",
     #     color=colors[1],
     # )
-    plt.plot(
-        pupil_x,
-        setup_phase_section - ASM_phase_section,
-        label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
-        color="blue",
-    )
-    plt.title(
-        f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
-    )
-    plt.legend()
-    plt.xlabel("Pupil x (-)")
-    plt.ylabel(r"$\varphi$ (rad)")
-    plt.show()
+    # plt.plot(
+    #     pupil_x,
+    #     setup_phase_section - ASM_phase_section,
+    #     label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
+    #     color="blue",
+    # )
+    # plt.title(
+    #     f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
+    # )
+    # plt.legend()
+    # plt.xlabel("Pupil x (-)")
+    # plt.ylabel(r"$\varphi$ (rad)")
+    # plt.show()
 
     return setup_phase_section, ASM_phase_section, pupil_x, setup_phase_map
 
@@ -358,7 +338,7 @@ if __name__ == "__main__":
 
     num_points = 129  # Number of points in the pupil grid (must be odd)
 
-    _, _, _, _ = OPD_abbe_lens(params=params, num_points=num_points)
+    # _, _, _, _ = OPD_abbe_lens(params=params, num_points=num_points)
 
     # aperture_versus_coverslip(
     #     params, coverslip_thickness_range=be.linspace(0.0, 0.5, 20)
@@ -382,19 +362,19 @@ if __name__ == "__main__":
     #     params=params,
     #     num_points=num_points,
     #     coverslip_thickness_range=be.linspace(0.0, 0.5, 20),
-    #     save_fig=False,
+    #     save_fig=True,
     # )
     # util_fig.compare_RMSE_coverslips_IOR(
     #     params=params,
     #     num_points=num_points,
     #     IOR_difference_range=be.linspace(-0.5, 0.5, 20),
-    #     save_fig=False,
+    #     save_fig=True,
     # )
     # util_fig.compare_RMSE_thickness_IOR_colorplot(
     #     params=params,
     #     num_points=num_points,
-    #     coverslip_thickness_range=be.linspace(0.0, 0.2, 50),
-    #     IOR_difference_range=be.linspace(-0.5, 0.5, 50),
+    #     coverslip_thickness_range=be.linspace(0.0, 0.2, 20),
+    #     IOR_difference_range=be.linspace(-0.5, 0.5, 20),
     #     save_fig=True,
     # )
     # from optiland.optic import Optic
