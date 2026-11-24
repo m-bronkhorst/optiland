@@ -194,9 +194,7 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
 
     # Subtract offset from pupil if present
     if be.sum(ASM_phase_map) != 0:
-        center_ASM_phase = ASM_phase_map[
-            int((num_points / 2) + 1), int((num_points / 2) + 1)
-        ]
+        center_ASM_phase = ASM_phase_map[int((num_points / 2)), int((num_points / 2))]
         ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)] = (
             ASM_phase_map[np.isfinite(ASM_phase_map) & (ASM_phase_map != 0)]
             - center_ASM_phase
@@ -248,23 +246,55 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     ASM_phase_section = ASM_phase_map[center_index, :]
     pupil_x = pupil_x[center_index, :]
 
+    # Check smallest non-zero values to see if there is an offset
+    setup_nonzero = np.abs(
+        setup_phase_section[
+            np.isfinite(setup_phase_section) & (setup_phase_section != 0)
+        ]
+    )
+    ASM_nonzero = np.abs(
+        ASM_phase_section[np.isfinite(ASM_phase_section) & (ASM_phase_section != 0)]
+    )
+    print(
+        "Smallest non-zero setup_phase_section value:",
+        setup_nonzero.min() if setup_nonzero.size else None,
+    )
+    print(
+        "Smallest non-zero ASM_phase_section value:",
+        ASM_nonzero.min() if ASM_nonzero.size else None,
+    )
+
     # For debugging purposes, visualize the cross-section of the phase patterns from both methods
-    # plt.figure(figsize=(5, 5))
-    # plt.plot(pupil_x, ASM_phase_section, label=r"$\varphi_{\text{ASM}}$", color="blue")
-    # plt.plot(pupil_x, setup_phase_section, label=r"$\varphi_{\text{optiland}}$", color="orange")
+    colors = ["#FF9D64", "#000000"]
+    plt.figure(figsize=(5, 5))
     # plt.plot(
     #     pupil_x,
-    #     setup_phase_section - ASM_phase_section,
-    #     label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
-    #     color="blue",
+    #     ASM_phase_section,
+    #     "-",
+    #     linewidth=2.0,
+    #     label=r"$\varphi_{\text{ASM}}$",
+    #     color=colors[0],
     # )
-    # plt.title(
-    #     f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
+    # plt.plot(
+    #     pupil_x,
+    #     setup_phase_section,
+    #     ":",
+    #     label=r"$\varphi_{\text{optiland}}$",
+    #     color=colors[1],
     # )
-    # plt.legend()
-    # plt.xlabel("Pupil x (-)")
-    # plt.ylabel(r"$\varphi$ (rad)")
-    # plt.show()
+    plt.plot(
+        pupil_x,
+        setup_phase_section - ASM_phase_section,
+        label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
+        color="blue",
+    )
+    plt.title(
+        f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
+    )
+    plt.legend()
+    plt.xlabel("Pupil x (-)")
+    plt.ylabel(r"$\varphi$ (rad)")
+    plt.show()
 
     return setup_phase_section, ASM_phase_section, pupil_x, setup_phase_map
 
@@ -323,7 +353,7 @@ if __name__ == "__main__":
     params.immersion_IOR = 1.334  # Index of refraction of the immersion medium (water)
     params.objective_NA = 0.8
     params.objective_f = 2  # Focal length of the objective lens in millimeters, took the LUPLAPO25XS working distance
-    params.coverslip_thickness = 0.30  # Thickness of the coverslip in millimeters
+    params.coverslip_thickness = 0.50  # Thickness of the coverslip in millimeters
     params.coverslip_IOR = 1.515  # Index of refraction of the coverslip
 
     num_points = 129  # Number of points in the pupil grid (must be odd)
@@ -335,13 +365,13 @@ if __name__ == "__main__":
     # )
 
     # Functions to gneerate figures for varying coverslip thickness and IOR
-    util_fig.compare_phase_coverslips_thickness(
-        params=params,
-        num_points=num_points,
-        coverslip_thickness_range=be.linspace(0.0, 0.5, 5),
-        use_relative_diff=False,
-        save_fig=True,
-    )
+    # util_fig.compare_phase_coverslips_thickness(
+    #     params=params,
+    #     num_points=num_points,
+    #     coverslip_thickness_range=be.linspace(0.0, 0.5, 5),
+    #     use_relative_diff=False,
+    #     save_fig=True,
+    # )
     # util_fig.compare_phase_coverslips_IOR(
     #     params=params,
     #     num_points=num_points,
