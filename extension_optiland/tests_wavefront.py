@@ -59,10 +59,10 @@ def create_optical_system(params: InputParams = InputParams()):
     system.fields.add(y=0)
 
     system.set_aperture(
-        aperture_type="objectNA",
-        value=params.objective_NA,
-        # aperture_type="float_by_stop_size",
-        # value=2 * f * params.objective_NA,
+        # aperture_type="objectNA",
+        # value=params.objective_NA,
+        aperture_type="float_by_stop_size",
+        value=2 * f * params.objective_NA,
     )  # Set the aperture to the entrance pupil diameter
 
     # Build the optical setup with surfaces
@@ -105,6 +105,9 @@ def create_optical_system(params: InputParams = InputParams()):
         surface_type="standard",
     )
     system.surfaces.add(index=5, radius=be.inf, material=IdealMaterial(n=immersion_IOR))
+
+    # Set semi-aperture to the surface that forms the aperture stop
+    system.surfaces.surfaces[4].set_semi_aperture(r_max=f * params.objective_NA)
 
     return system
 
@@ -330,7 +333,7 @@ if __name__ == "__main__":
     params = InputParams()
     params.wavelength = 800e-3  # Wavelength in micrometers
     params.magnification = 1
-    params.immersion_IOR = 1.334  # Index of refraction of the immersion medium (water)
+    params.immersion_IOR = 1.1  # Index of refraction of the immersion medium (water)
     params.objective_NA = 0.8
     params.objective_f = 2  # Focal length of the objective lens in millimeters, took the LUPLAPO25XS working distance
     params.coverslip_thickness = 0.50  # Thickness of the coverslip in millimeters
@@ -345,13 +348,13 @@ if __name__ == "__main__":
     # )
 
     # Functions to gneerate figures for varying coverslip thickness and IOR
-    # util_fig.compare_phase_coverslips_thickness(
-    #     params=params,
-    #     num_points=num_points,
-    #     coverslip_thickness_range=be.linspace(0.0, 0.5, 5),
-    #     use_relative_diff=False,
-    #     save_fig=True,
-    # )
+    util_fig.compare_phase_coverslips_thickness(
+        params=params,
+        num_points=num_points,
+        coverslip_thickness_range=be.linspace(0.0, 0.5, 5),
+        use_relative_diff=False,
+        save_fig=False,
+    )
     # util_fig.compare_phase_coverslips_IOR(
     #     params=params,
     #     num_points=num_points,
