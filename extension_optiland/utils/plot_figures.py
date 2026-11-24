@@ -91,18 +91,7 @@ def compare_phase_coverslips(
             )
         else:
             phase_diff = phase_setup - phase_ASM
-        plt.plot(pupil_x, phase_diff, ".", label=curve_label, color=color_values[i])
-
-        # Fit phase_diff to y=a+bx^2 + cx^4
-        fit_coefficients, _ = curve_fit(
-            lambda x, a, b, c: a + b * x**2 + c * x**4,
-            pupil_x,
-            phase_diff,
-        )
-        a, b, c = fit_coefficients
-        phase_fit = a + b * pupil_x**2 + c * pupil_x**4
-        plt.plot(pupil_x, phase_fit, "-", color=color_values[i])
-        print(f"{curve_label}: a={a}, b={b}, c={c}")
+        plt.plot(pupil_x, phase_diff, ".-", label=curve_label, color=color_values[i])
 
     plt.xlabel("Pupil x (-)")
     if use_relative_diff:
@@ -360,7 +349,7 @@ def compare_RMSE_thickness_IOR_colorplot(
     plt.colorbar(mesh, label="RMSE of phase difference (rad)")
     plt.xlabel("Coverslip thickness (mm)")
     plt.ylabel(r"$n_{\text{coverslip}} - n_{\text{immersion}}$ (-)")
-    plt.title("RMSE between ASM and ray tracing \n phase patterns with offsets removed")
+    # plt.title("RMSE between ASM and ray tracing \n phase patterns with offsets removed")
     figures_dir = (
         Path(__file__).resolve().parent
         / "../figures/validation_coverslip/cross_sections/coverslip_RMSE_colorplot/"
