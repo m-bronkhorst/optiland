@@ -118,14 +118,9 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
 
     # Set ray aimer
     optical_setup.ray_tracer.set_aiming(mode="robust", max_iter=20, tol=1e-9)
-    # optical_setup.draw(num_rays=9)
 
     # Determine the input field
     field = resolve_fields(optical_setup, "all")
-
-    # SpotDiagram(
-    #     optical_setup, distribution="uniform", num_rings=15, coordinates="global"
-    # ).view()
 
     # Compute the OPD using the wavefront module
     setup_opd = wavefront.OPD(
@@ -155,29 +150,6 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
     coord_extent = range / (num_points - 1)
     ASM_extent = range + coord_extent
     ASM_grid = coordinate_range(num_points, extent=ASM_extent)
-    ASM_pupil_x = ASM_grid[0].T
-
-    # plt.figure(figsize=(5, 5))
-    # plt.plot(be.linspace(0, 1, len(pupil_x[0])), pupil_x[0], ".-", label="Optiland")
-    # plt.plot(be.linspace(0, 1, len(ASM_pupil_x[0])), ASM_pupil_x[0], ".-", label="ASM")
-    # plt.xlabel("Index (-)")
-    # plt.ylabel(r"$x$ coordinates (m)")
-    # plt.legend()
-    # plt.grid()
-    # plt.title("Difference between pupil x \n coordinates of Optiland and ASM")
-    # plt.show()
-
-    # For debugging
-    # rays = optical_setup.trace_generic(
-    #     Hx=field[0].coord[0],
-    #     Hy=field[0].coord[1],
-    #     wavelength=params.wavelength,
-    #     Px=ASM_pupil_x[0],
-    #     Py=ASM_pupil_x[0],
-    # )
-    # print(
-    #     f"Rays x coordinates after tracing: {rays.x}, \n with max: {np.nanmax(rays.x)}, min: {np.nanmin(rays.x)}"
-    # )
 
     ASM_phase = cover_slip_aberration_phase_pattern(
         pupil_shape=(num_points, num_points),
@@ -202,82 +174,10 @@ def OPD_abbe_lens(params: InputParams, num_points: int = 129):
             - center_ASM_phase
         )
 
-    # Plot figure
-    # vals = np.concatenate(
-    #     [
-    #         ASM_phase_map[np.isfinite(ASM_phase_map)],
-    #         setup_phase_map[np.isfinite(setup_phase_map)],
-    #     ]
-    # )
-    # vmin, vmax = float(vals.min()), float(vals.max())
-    # if vmax - vmin < 1e-12:
-    #     vmin, vmax = vmin - 1e-3, vmax + 1e-3
-
-    # fig, axes = plt.subplots(1, 2, figsize=(14, 6), sharey=True)
-    # asm_plot = axes[0].imshow(
-    #     ASM_phase_map,
-    #     cmap="viridis",
-    #     origin="lower",
-    #     extent=(-1, 1, -1, 1),
-    #     vmin=vmin,
-    #     vmax=vmax,
-    # )
-    # axes[0].set_title("ASM wavefront")
-    # axes[0].set_xlabel("Pupil x (-)")
-    # axes[0].set_ylabel("Pupil y (-)")
-
-    # axes[1].imshow(
-    #     setup_phase_map,
-    #     cmap="viridis",
-    #     origin="lower",
-    #     extent=(-1, 1, -1, 1),
-    #     vmin=vmin,
-    #     vmax=vmax,
-    # )
-    # fig.subplots_adjust(right=0.88)
-    # cbar_ax = fig.add_axes([0.91, 0.15, 0.02, 0.7])
-    # cbar = fig.colorbar(asm_plot, cax=cbar_ax)
-    # cbar.set_label(r"$\varphi$ (rad)")
-    # axes[1].set_title("Optiland wavefront")
-    # axes[1].set_xlabel("Pupil x (-)")
-    # plt.show()
-
     # Take cross-section along the center of the phase patterns
     setup_phase_section = setup_phase_map[center_index, :]
     ASM_phase_section = ASM_phase_map[center_index, :]
     pupil_x = pupil_x[center_index, :]
-
-    # For debugging purposes, visualize the cross-section of the phase patterns from both methods
-    # colors = ["#FF9D64", "#000000"]
-    # plt.figure(figsize=(5, 5))
-    # plt.plot(
-    #     pupil_x,
-    #     ASM_phase_section,
-    #     "-",
-    #     linewidth=2.0,
-    #     label=r"$\varphi_{\text{ASM}}$",
-    #     color=colors[0],
-    # )
-    # plt.plot(
-    #     pupil_x,
-    #     setup_phase_section,
-    #     ":",
-    #     label=r"$\varphi_{\text{optiland}}$",
-    #     color=colors[1],
-    # )
-    # plt.plot(
-    #     pupil_x,
-    #     setup_phase_section - ASM_phase_section,
-    #     label=r"$\varphi_{\text{optiland}}$ - $\varphi_{\text{ASM}}$",
-    #     color="blue",
-    # )
-    # plt.title(
-    #     f"Phase patterns for {params.coverslip_thickness:.2f} mm \n aberration coverslip thickness"
-    # )
-    # plt.legend()
-    # plt.xlabel("Pupil x (-)")
-    # plt.ylabel(r"$\varphi$ (rad)")
-    # plt.show()
 
     return setup_phase_section, ASM_phase_section, pupil_x, setup_phase_map
 
@@ -333,7 +233,7 @@ if __name__ == "__main__":
     params = InputParams()
     params.wavelength = 800e-3  # Wavelength in micrometers
     params.magnification = 1
-    params.immersion_IOR = 1.1  # Index of refraction of the immersion medium (water)
+    params.immersion_IOR = 1.334  # Index of refraction of the immersion medium (water)
     params.objective_NA = 0.8
     params.objective_f = 2  # Focal length of the objective lens in millimeters, took the LUPLAPO25XS working distance
     params.coverslip_thickness = 0.50  # Thickness of the coverslip in millimeters
@@ -355,24 +255,24 @@ if __name__ == "__main__":
         use_relative_diff=False,
         save_fig=False,
     )
-    # util_fig.compare_phase_coverslips_IOR(
-    #     params=params,
-    #     num_points=num_points,
-    #     IOR_difference_range=be.linspace(-0.5, 0.5, 5),
-    #     save_fig=True,
-    # )
-    # util_fig.compare_RMSE_coverslips_thickness(
-    #     params=params,
-    #     num_points=num_points,
-    #     coverslip_thickness_range=be.linspace(0.0, 0.5, 20),
-    #     save_fig=True,
-    # )
-    # util_fig.compare_RMSE_coverslips_IOR(
-    #     params=params,
-    #     num_points=num_points,
-    #     IOR_difference_range=be.linspace(-0.5, 0.5, 20),
-    #     save_fig=True,
-    # )
+    util_fig.compare_phase_coverslips_IOR(
+        params=params,
+        num_points=num_points,
+        IOR_difference_range=be.linspace(-0.5, 0.5, 5),
+        save_fig=False,
+    )
+    util_fig.compare_RMSE_coverslips_thickness(
+        params=params,
+        num_points=num_points,
+        coverslip_thickness_range=be.linspace(0.0, 0.5, 20),
+        save_fig=False,
+    )
+    util_fig.compare_RMSE_coverslips_IOR(
+        params=params,
+        num_points=num_points,
+        IOR_difference_range=be.linspace(-0.5, 0.5, 20),
+        save_fig=False,
+    )
     # util_fig.compare_RMSE_thickness_IOR_colorplot(
     #     params=params,
     #     num_points=num_points,
@@ -380,4 +280,3 @@ if __name__ == "__main__":
     #     IOR_difference_range=be.linspace(-0.5, 0.5, 20),
     #     save_fig=True,
     # )
-    # from optiland.optic import Optic
