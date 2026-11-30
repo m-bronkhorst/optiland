@@ -33,11 +33,11 @@ be.set_precision("float64")
 
 def create_optical_system(params: InputParams = InputParams()):
     """ "
-    Generate a phase pattern for a 4f system with a coverslip. The coverslip thickness and index of refraction can be different than expected,
-    with aberrations as a result. The setup is as follows: 4f system, immersion medium, coverslip, sample. The medium in which the sample is
+    Create an optical system with a perfect lens and a coverslip. The coverslip thickness and index of refraction can be different than expected,
+    with aberrations as a result. The setup is as follows: point source, immersion medium, coverslip, sample. The medium in which the sample is
     immersed is assumed to be the same as the immersion medium.
 
-    The coverslip is always positioned halfway the focal distance of the 4f system.
+    The coverslip is always positioned halfway the focal distance of the optical system.
     """
     # Extract parameters from the InputParams dataclass
     wavelength = params.wavelength
@@ -113,6 +113,14 @@ def create_optical_system(params: InputParams = InputParams()):
 
 
 def OPD_abbe_lens(params: InputParams, num_points: int = 129):
+    """
+    Generates the wavefront for an optical setup with a perfect lens and a coverslip.
+    The coverslip thickness and index of refraction can be different than expected, with aberrations as a result.
+
+    The setup is as follows: point source, immersion medium, coverslip, sample. The coverslip is always positioned halfway the focal distance of the optical system.
+
+    The wavefront is computed using the Optiland package and compared to the Angular Spectrum Method (ASM) for validation. The function returns the phase sections and maps for both methods, as well as the pupil coordinates.
+    """
     # Create an optical system with a coverslip
     optical_setup = create_optical_system(params=params)
 
