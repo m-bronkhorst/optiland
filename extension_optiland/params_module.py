@@ -29,6 +29,8 @@ class InputParams:
     coverslip_thickness: float = 0.17  # Thickness of the coverslip in millimeters
     coverslip_IOR: float = 1.515  # Index of refraction of the coverslip
     immersion_IOR: float = 1.33  # Index of refraction of the medium (water)
+    # Second lens parameters
+    second_lens_IOR: float = 1.0  # Index of refraction of the second lens (air)
 
     def __setattr__(self, name, value):
         if name == "objective_NA" and "immersion_IOR" in self.__dict__:
