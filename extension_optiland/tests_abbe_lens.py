@@ -167,7 +167,10 @@ def test_collimated(n1: float, n2: float, beam_angle_x: float, beam_angle_y: flo
 
     # Trace rays through system (source -> screen)
     frwrd_trace = system.trace(
-        Hx=field[0], Hy=field[1], wavelength=wavelength, retain_launch=True
+        Hx=field[0],
+        Hy=field[1],
+        wavelength=wavelength,
+        retain_launch=True,
     )
 
     # Determine the starting positions and directions of the rays for OPL correction
@@ -462,6 +465,7 @@ def test_lens_law_positive(n1: float, n2: float):
     ), "Direction cosines do not sum to 1."
     print("Passed all tests for lens law with a single Abbe lens.")
 
+
 @profile
 def test_4f_system(n1: float, n2: float, angle_x: float, angle_y: float):
     """Test the 4f system with two Abbe lenses."""
@@ -587,9 +591,117 @@ def test_4f_system(n1: float, n2: float, angle_x: float, angle_y: float):
     ), "Direction cosines do not sum to 1."
     print("Passed all tests for 4f system with two Abbe lenses.")
 
+
+def test_bidirectional_tracing(n1: float, n2: float):
+    """Test bidirectional tracing with two Abbe lenses."""
+    params = InputParams(
+        objective_f=3,
+        magnification=1.0,
+        immersion_IOR=n1,
+        second_lens_IOR=n2,
+        wavelength=882e-3,
+        objective_NA=0.5,
+    )
+
+    # Extract parameters from the InputParams dataclass
+    wavelength = params.wavelength
+    f = params.objective_f
+
+    system = optic.Optic()
+
+    # Initialize light parameters
+    system.wavelengths.add(wavelength)
+    system.fields.set_type(field_type="object_height")
+    system.fields.add(y=0)
+
+    system.set_aperture(
+        aperture_type="EPD", value=23
+    )  # Set the aperture to the entrance pupil diameter
+
+    # Build the optical setup with surfaces
+    system.surfaces.add(
+        index=0,
+        thickness=f,
+        material=IdealMaterial(n=n1),
+    )  # Starting point
+
+    system.surfaces.add(
+        index=1,
+        surface_type="abbe_lens",
+        f=f,
+        thickness=f,
+        is_stop=True,
+        material=IdealMaterial(n=n2),
+    )  # Pass through lens
+
+    system.surfaces.add(
+        index=2,
+        thickness=-f,
+        radius=-be.inf,
+        material="mirror",
+        is_stop=False,
+    )  # Reflected by mirror
+
+    system.surfaces.add(
+        index=3,
+        surface_type="abbe_lens",
+        f=f,
+        thickness=-f,
+        is_stop=True,
+        material=IdealMaterial(n=n1),
+    )  # Pass through lens again
+
+    # Final surface
+    system.surfaces.add(index=4, radius=be.inf, material=IdealMaterial(n=n1))
+
+    # Determine the field coordinates for the rays at the object plane (source)
+    field = resolve_fields(system, "all")
+    field = field[0].coord
+
+    # Trace the two sequences
+    frwrd_trace = system.trace(
+        Hx=field[0], Hy=field[1], wavelength=wavelength, retain_launch=True
+    )
+
+    # Get original rays
+    trace_start = frwrd_trace._launch_state
+
+    # Only take valid rays
+    (
+        trace_pos_x,
+        trace_pos_y,
+        _,
+        trace_dir_x,
+        trace_dir_y,
+        trace_dir_z,
+        trace_opl,
+    ) = _extract_data_from_trace(frwrd_trace)
+
+    # Apply the same mask to the starting state of the rays
+    launch_mask = frwrd_trace.i > 0
+    start_pos_x = trace_start.x[launch_mask]
+    start_pos_y = trace_start.y[launch_mask]
+    start_dir_x = trace_start.L[launch_mask]
+    start_dir_y = trace_start.M[launch_mask]
+    start_dir_z = trace_start.N[launch_mask]
+
+    # Rays must have the same position and direction after the forward and backward trace
+    error_threshold = 1e-6
+    expected_opl = 2 * (n1 + n2) * f * be.ones_like(trace_opl)
+
+    assert be.allclose(trace_pos_x, start_pos_x, atol=error_threshold)
+    assert be.allclose(trace_pos_y, start_pos_y, atol=error_threshold)
+    assert be.allclose(trace_dir_x, -start_dir_x, atol=error_threshold)
+    assert be.allclose(trace_dir_y, -start_dir_y, atol=error_threshold)
+    assert be.allclose(trace_dir_z, -start_dir_z, atol=error_threshold)
+    assert be.allclose(trace_opl, expected_opl, atol=error_threshold)
+    print("Passed all tests for bidirectional tracing of an Abbe lenses.")
+
+
 def sigmoid_func(x):
     """Sigmoid function that works for both backends"""
     return 1 / (1 + be.exp(-x))
+
 
 def plot_smooth_tophat():
     """Plot the smooth tophat function for visualization."""
@@ -601,7 +713,7 @@ def plot_smooth_tophat():
     # For varying constant, compute a tophat function and add to plot
     for K in K_values:
         amp = L / ((1 / (1 + be.exp(K * x0))) - (1 / (1 + be.exp(-K * x0))))
-        y = amp *( sigmoid_func(K * (x - x0)) - sigmoid_func(K * (x + x0)))
+        y = amp * (sigmoid_func(K * (x - x0)) - sigmoid_func(K * (x + x0)))
         plt.plot(be.to_numpy(x), be.to_numpy(y), label=f"K={K:g}")
 
     plt.plot([-5, -1, -1, 1, 1, 5], [0, 0, 1, 1, 0, 0], "k--", label="Valid rays")
@@ -674,3 +786,12 @@ if __name__ == "__main__":
     test_4f_system(n1, n2, angle_x, angle_y)
 
     plot_smooth_tophat()
+
+    n1, n2 = 1.0, 1.0
+    test_bidirectional_tracing(n1, n2)
+
+    n1, n2 = 1.0, 1.5
+    test_bidirectional_tracing(n1, n2)
+
+    n1, n2 = 1.5, 1.0
+    test_bidirectional_tracing(n1, n2)
