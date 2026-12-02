@@ -45,7 +45,7 @@ def create_optical_system(
     # Initialize light parameters
     system.wavelengths.add(wavelength)
     system.fields.set_type(field_type="object_height")
-    system.fields.add(y=0)
+    system.fields.add(y=-20)
 
     aperture_radius = params.objective_f * be.tan(
         be.arcsin(params.objective_NA / params.immersion_IOR)
@@ -86,7 +86,7 @@ def create_optical_system(
 
     # Set semi-aperture to the surface that forms the aperture stop (essential)
     system.surfaces.surfaces[1].set_semi_aperture(r_max=aperture_radius)
-    system.draw()
+    # system.draw()
 
     return system
 
@@ -111,7 +111,7 @@ def compute_perp_ray_directions(optic: optic.Optic, n_pupil: int = 15):
         wavelength=optic.wavelengths.primary_wavelength.value,
     )
     valid = be.isfinite(rays.L) & be.isfinite(rays.M)
-    return be.mean((rays.L**2 + rays.M**2)[valid])
+    return 1 - be.mean((rays.N**2)[valid])
 
 
 def compute_perp_ray_positive_dir(optic: optic.Optic, n_pupil: int = 15):
@@ -210,11 +210,11 @@ def optimize_optical_system(
 if __name__ == "__main__":
     # Example usage
     params = InputParams()
-    params.immersion_IOR = 1.33  # Refractive index of the medium before the lens
+    params.immersion_IOR = 1.0  # Refractive index of the medium before the lens
     params.second_lens_IOR = (
         0.3 * params.immersion_IOR
     )  # Refractive index of the medium after the lens, chosen to cause total internal reflection
-    defocus = -15.0  # Defocus distance in mm
+    defocus = 15.0  # Defocus distance in mm
 
     # Start with a defocused system and then optimize to create a collimated beam
     optimized_optic, problem, merit_history = optimize_optical_system(
@@ -234,4 +234,6 @@ if __name__ == "__main__":
     plt.grid(True)
     plt.show()
 
-    optimized_optic.draw()
+    # optimized_optic.draw(
+    #     xlim=(-20, 20), ylim=(-20, 20), title="Optimized Optical System", figsize=(8, 6)
+    # )
