@@ -177,7 +177,7 @@ def _initialize_custom_optimization(
     # Initialize the optimizer using the defined problem
     optimizer = optimization.OptimizerGeneric(problem)
 
-    return optimizer, problem
+    return optimizer, problem, merit_history
 
 
 def optimize_optical_system(
@@ -197,10 +197,12 @@ def optimize_optical_system(
     optic = create_optical_system(params=params, defocus_distance=defocus_distance)
 
     # Initialize optimization problem with custom merit function and merit value tracking
-    optimizer, problem = _initialize_custom_optimization(optic, use_positive_x_dir)
+    optimizer, problem, merit_history = _initialize_custom_optimization(
+        optic, use_positive_x_dir
+    )
 
     # Optimize the system
-    optimizer.optimize(maxiter=200, tol=1e-6)
+    optimizer.optimize(maxiter=200, tol=1e-9)
 
     return optic, problem, merit_history
 
@@ -210,9 +212,9 @@ if __name__ == "__main__":
     params = InputParams()
     params.immersion_IOR = 1.33  # Refractive index of the medium before the lens
     params.second_lens_IOR = (
-        0.34 * params.immersion_IOR
+        0.3 * params.immersion_IOR
     )  # Refractive index of the medium after the lens, chosen to cause total internal reflection
-    defocus = 20.0  # Defocus distance in mm
+    defocus = -15.0  # Defocus distance in mm
 
     # Start with a defocused system and then optimize to create a collimated beam
     optimized_optic, problem, merit_history = optimize_optical_system(
@@ -231,3 +233,5 @@ if __name__ == "__main__":
     plt.title("Merit value during optimization")
     plt.grid(True)
     plt.show()
+
+    optimized_optic.draw()
