@@ -86,7 +86,6 @@ def create_optical_system(
 
     # Set semi-aperture to the surface that forms the aperture stop (essential)
     system.surfaces.surfaces[1].set_semi_aperture(r_max=aperture_radius)
-    # system.draw()
 
     return system
 
@@ -166,30 +165,75 @@ def _initialize_custom_optimization(optic: optic.Optic, optimize_for_0N: bool = 
     return optimizer, problem, merit_history
 
 
-def optimize_optical_system(
+def test_abbe_optimization_collimated_rays(
     params: InputParams = InputParams(),
     defocus_distance: float = 15.0,
-    optimize_for_0N: bool = False,
 ):
-    """
-    Optimize an optical system to achieve a desired ray direction.
+    """Optimize an optical system containing a point source in front of an Abbe lens.
+    In the optimization, the position of the point source is varied to achieve rays with the z-direction cosine
+    (n) as close to 1 as possible.
 
     Parameters:
-    - params: The input parameters for the optical system.
-    - defocus_distance: the defocus distance in mm (default is -10.0).
+    - params: An instance of the InputParams dataclass containing the optical system parameters.
+    - defocus_distance: The initial point source defocus distance in mm.
     """
     # Build the optical system with a defocus distance of -10.0 mm
     optic = create_optical_system(params=params, defocus_distance=defocus_distance)
 
     # Initialize optimization problem with custom merit function and merit value tracking
     optimizer, problem, merit_history = _initialize_custom_optimization(
-        optic, optimize_for_0N
+        optic, optimize_for_0N=False
     )
 
     # Optimize the system
     optimizer.optimize(maxiter=200, tol=1e-9)
 
-    return optic, problem, merit_history
+    # Check whether the resulting point source position is close to the focal plane of the lens
+    assert be.allclose(
+        optic.surfaces.surfaces[0].thickness, params.objective_f, rtol=1e-3, atol=1e-6
+    )
+    assert be.allclose(
+        optic.surfaces.surfaces[0].thickness, params.objective_f, rtol=1e-3, atol=1e-6
+    )
+
+    # Check whether the merit function has reached zero
+    assert be.allclose(merit_history[-1], 0.0, rtol=1e-8)
+
+    print("Passed optimization tests for converging to a collimated beam.")
+
+
+def test_abbe_optimization_perpendic_rays(
+    params: InputParams = InputParams(),
+    defocus_distance: float = 15.0,
+):
+    """Optimize an optical system containing a point source in front of an Abbe lens.
+    In the optimization, the position of the point source is varied to achieve rays with the z-direction cosine
+    (n) as close to 0 as possible.
+
+    Parameters:
+    - params: An instance of the InputParams dataclass containing the optical system parameters.
+    - defocus_distance: The initial point source defocus distance in mm.
+    """
+    # Build the optical system with a defocus distance of -10.0 mm
+    optic = create_optical_system(params=params, defocus_distance=defocus_distance)
+
+    # Initialize optimization problem with custom merit function and merit value tracking
+    optimizer, problem, merit_history = _initialize_custom_optimization(
+        optic, optimize_for_0N=True
+    )
+
+    # Optimize the system
+    optimizer.optimize(maxiter=200, tol=1e-9)
+
+    # Check whether the resulting point source position is far away from the lens
+    assert optic.surfaces.surfaces[0].thickness < -60 * be.ones_like(
+        optic.surfaces.surfaces[0].thickness
+    )
+
+    # Check whether the merit function has reached zero (it will not in this case)
+    assert merit_history[-1] > 0.1
+
+    print("Passed optimization tests for provoking an edge-case.")
 
 
 if __name__ == "__main__":
@@ -201,24 +245,6 @@ if __name__ == "__main__":
     )  # Refractive index of the medium after the lens, chosen to cause total internal reflection
     defocus = -10.0  # Defocus distance in mm
 
-    # Start with a defocused system and then optimize to create a collimated beam
-    optimized_optic, problem, merit_history = optimize_optical_system(
-        params=params, defocus_distance=defocus, optimize_for_0N=True
-    )
+    test_abbe_optimization_collimated_rays(params=params, defocus_distance=defocus)
 
-    # Print some values
-    print(
-        f"Initial distance between source and lens: {params.objective_f + defocus} for a lens with a focal length of {params.objective_f}, \n Difference between final thickness and focal length: {optimized_optic.surfaces.surfaces[0].thickness - params.objective_f} mm after {len(merit_history)} iterations"
-    )
-
-    plt.figure()
-    plt.plot(range(1, len(merit_history) + 1), merit_history, ".-")
-    plt.xlabel("Iteration (-)")
-    plt.ylabel("Merit value (-)")
-    plt.title("Merit value during optimization")
-    plt.grid(True)
-    plt.show()
-
-    optimized_optic.draw(
-        xlim=(-20, 20), ylim=(-20, 20), title="Optimized Optical System", figsize=(8, 6)
-    )
+    test_abbe_optimization_perpendic_rays(params=params, defocus_distance=defocus)
