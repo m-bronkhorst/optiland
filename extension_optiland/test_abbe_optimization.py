@@ -1,17 +1,6 @@
-import astropy.units as u
-import matplotlib.pyplot as plt
-import numpy as np
 import optiland.backend as be
-import optiland
-from optiland import optic, wavefront, optimization
+from optiland import optic, optimization
 from optiland.materials import IdealMaterial
-from optiland.utils import resolve_fields
-from optiland.analysis import SpotDiagram
-import utils.plot_figures as util_fig
-from openwfs.utilities.patterns import coordinate_range
-from params_module import InputParams
-
-plt.rcParams.update({"font.size": 14})
 
 # set backend
 BACKEND = "torch"  # "torch"or "numpy"
@@ -25,20 +14,19 @@ be.set_precision("float64")
 
 
 def create_optical_system(
-    params: InputParams = InputParams(), defocus_distance: float = 0.0
+    n1: float, n2: float, f: float, defocus_distance: float = 0.0
 ):
     """ "
     Create an optical system with a perfect lens and a point source.
 
     Parameters:
-    - params: An instance of the InputParams dataclass containing the optical system parameters.
-    - defocus_distance: A float representing the defocus distance in mm to be applied to the system. Default is 0.0.
+    - n1: the refractive index of the medium before the lens.
+    - n2: the refractive index of the medium after the lens.
+    - f: the focal length of the lens in mm.
+    - defocus_distance: the defocus distance in mm to be applied to the system. Default is 0.0.
     """
-    # Extract parameters from the InputParams dataclass
-    wavelength = params.wavelength
-    n1 = params.immersion_IOR
-    n2 = params.second_lens_IOR
-    f = params.objective_f
+    wavelength = 882e-3  # Wavelength in micrometers
+    objective_NA = 0.82  # Numerical aperture of the objective lens
 
     system = optic.Optic()
 
@@ -47,9 +35,7 @@ def create_optical_system(
     system.fields.set_type(field_type="object_height")
     system.fields.add(y=-5)
 
-    aperture_radius = params.objective_f * be.tan(
-        be.arcsin(params.objective_NA / params.immersion_IOR)
-    )
+    aperture_radius = f * be.tan(be.arcsin(objective_NA / n1))
 
     system.set_aperture(
         aperture_type="float_by_stop_size",
@@ -166,7 +152,8 @@ def _initialize_custom_optimization(optic: optic.Optic, optimize_for_0N: bool = 
 
 
 def test_abbe_optimization_collimated_rays(
-    params: InputParams = InputParams(),
+    n1: float,
+    n2: float,
     defocus_distance: float = 15.0,
 ):
     """Optimize an optical system containing a point source in front of an Abbe lens.
@@ -174,11 +161,16 @@ def test_abbe_optimization_collimated_rays(
     (n) as close to 1 as possible.
 
     Parameters:
-    - params: An instance of the InputParams dataclass containing the optical system parameters.
+    - n1: The refractive index of the medium before the lens.
+    - n2: The refractive index of the medium after the lens.
     - defocus_distance: The initial point source defocus distance in mm.
     """
     # Build the optical system with a defocus distance of -10.0 mm
-    optic = create_optical_system(params=params, defocus_distance=defocus_distance)
+    objective_f = 20.0  # Focal length of the objective lens in mm
+
+    optic = create_optical_system(
+        n1, n2, objective_f, defocus_distance=defocus_distance
+    )
 
     # Initialize optimization problem with custom merit function and merit value tracking
     optimizer, problem, merit_history = _initialize_custom_optimization(
@@ -190,20 +182,25 @@ def test_abbe_optimization_collimated_rays(
 
     # Check whether the resulting point source position is close to the focal plane of the lens
     assert be.allclose(
-        optic.surfaces.surfaces[0].thickness, params.objective_f, rtol=1e-3, atol=1e-6
+        optic.surfaces.surfaces[0].thickness, objective_f, rtol=1e-3, atol=1e-6
     )
     assert be.allclose(
-        optic.surfaces.surfaces[0].thickness, params.objective_f, rtol=1e-3, atol=1e-6
+        optic.surfaces.surfaces[0].thickness, objective_f, rtol=1e-3, atol=1e-6
     )
 
     # Check whether the merit function has reached zero
     assert be.allclose(merit_history[-1], 0.0, rtol=1e-8)
 
+    # Check whether the rays have the expected z-directions
+    ray_z_directions = optic.surfaces.surfaces[-1].N
+    assert be.allclose(ray_z_directions, 1.0, rtol=1e-3, atol=1e-6)
+
     print("Passed optimization tests for converging to a collimated beam.")
 
 
 def test_abbe_optimization_perpendic_rays(
-    params: InputParams = InputParams(),
+    n1: float,
+    n2: float,
     defocus_distance: float = 15.0,
 ):
     """Optimize an optical system containing a point source in front of an Abbe lens.
@@ -211,11 +208,15 @@ def test_abbe_optimization_perpendic_rays(
     (n) as close to 0 as possible.
 
     Parameters:
-    - params: An instance of the InputParams dataclass containing the optical system parameters.
+    - n1: The refractive index of the medium before the lens.
+    - n2: The refractive index of the medium after the lens.
     - defocus_distance: The initial point source defocus distance in mm.
     """
     # Build the optical system with a defocus distance of -10.0 mm
-    optic = create_optical_system(params=params, defocus_distance=defocus_distance)
+    objective_f = 20.0  # Focal length of the objective lens in mm
+    optic = create_optical_system(
+        n1, n2, objective_f, defocus_distance=defocus_distance
+    )
 
     # Initialize optimization problem with custom merit function and merit value tracking
     optimizer, problem, merit_history = _initialize_custom_optimization(
@@ -233,18 +234,24 @@ def test_abbe_optimization_perpendic_rays(
     # Check whether the merit function has reached zero (it will not in this case)
     assert merit_history[-1] > 0.1
 
-    print("Passed optimization tests for provoking an edge-case.")
+    # Check whether the merit value is oscillating around a value greater than zero, indicating that total internal reflection is occurring
+    assert be.std(be.array(merit_history[-10:]), axis=0) > 0.2
+
+    # Check whether the rays have the expected z-directions. Except for the chief ray, all rays should have N < 0.001
+    ray_z_directions = optic.surfaces.surfaces[-1].N
+    assert be.sum(be.abs(ray_z_directions) >= 1e-3) <= 1
+
+    print("Passed optimization test where total internal reflection occurs")
 
 
 if __name__ == "__main__":
-    # Example usage
-    params = InputParams()
-    params.immersion_IOR = 1.0  # Refractive index of the medium before the lens
-    params.second_lens_IOR = (
-        0.3 * params.immersion_IOR
-    )  # Refractive index of the medium after the lens, chosen to cause total internal reflection
     defocus = -10.0  # Defocus distance in mm
 
-    test_abbe_optimization_collimated_rays(params=params, defocus_distance=defocus)
+    n1, n2 = 1.3, 1.0  # Refractive indices for the two media
+    test_abbe_optimization_collimated_rays(n1, n2, defocus_distance=defocus)
 
-    test_abbe_optimization_perpendic_rays(params=params, defocus_distance=defocus)
+    n1, n2 = 1.0, 0.3  # Refractive indices for the two media
+    test_abbe_optimization_collimated_rays(n1, n2, defocus_distance=defocus)
+
+    n1, n2 = 1.0, 0.3  # Refractive indices for the two media
+    test_abbe_optimization_perpendic_rays(n1, n2, defocus_distance=defocus)
