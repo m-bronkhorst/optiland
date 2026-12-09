@@ -45,7 +45,7 @@ def create_optical_system(
     # Initialize light parameters
     system.wavelengths.add(wavelength)
     system.fields.set_type(field_type="object_height")
-    system.fields.add(y=-20)
+    system.fields.add(y=-5)
 
     aperture_radius = params.objective_f * be.tan(
         be.arcsin(params.objective_NA / params.immersion_IOR)
@@ -91,14 +91,17 @@ def create_optical_system(
     return system
 
 
-def compute_perp_ray_directions(optic: optic.Optic, n_pupil: int = 15):
+def compute_perp_ray_directions(
+    optic: optic.Optic, optimize_for_0N, n_pupil: int = 225
+):
     """
     Custom merit function to compute the mean of the squared perpendicular ray directions (L^2 + M^2) for rays traced from
     an on-axis source through the optical system.
 
     Parameters:
     - optic: The optical system to be evaluated.
-    - n_pupil: The number of points in the pupil grid (default is 15).
+    - optimize_for_0N: A boolean flag to determine the optimization target (default is False).
+    - n_pupil: The number of points in the pupil grid (default is 225).
     """
     p = be.linspace(-1.0, 1.0, n_pupil)
     Px, Py = be.meshgrid(p, p)
@@ -110,49 +113,29 @@ def compute_perp_ray_directions(optic: optic.Optic, n_pupil: int = 15):
         Py=Py[mask],
         wavelength=optic.wavelengths.primary_wavelength.value,
     )
-    valid = be.isfinite(rays.L) & be.isfinite(rays.M)
-    return 1 - be.mean((rays.N**2)[valid])
+
+    # Ignore extinguished rays
+    valid = rays.i > 0
+    mean_squared_direction = be.mean((rays.L**2 + rays.M**2)[valid])
+
+    # Either optimize such that N -> 0 or N -> 1, depending on the optimize_for_0N flag
+    return 1 - mean_squared_direction if optimize_for_0N else mean_squared_direction
 
 
-def compute_perp_ray_positive_dir(optic: optic.Optic, n_pupil: int = 15):
-    """
-    Custom merit function to compute the mean of the perpendicular ray x-directions in the positive x-region (L for rays.x > 0) for rays traced from
-    an on-axis source through the optical system. Merit is zero when these directions are 0.1 mm.
-    """
-    p = be.linspace(-1.0, 1.0, n_pupil)
-    Px, Py = be.meshgrid(p, p)
-    mask = Px**2 + Py**2 <= 1.0
-    rays = optic.trace_generic(
-        Hx=0.0,
-        Hy=0.0,
-        Px=Px[mask],
-        Py=Py[mask],
-        wavelength=optic.wavelengths.primary_wavelength.value,
-    )
-    valid = be.isfinite(rays.L) & be.isfinite(rays.M) & (rays.x > 0)
-    return be.mean((rays.L)[valid]) - 0.1
-
-
-def _initialize_custom_optimization(
-    optic: optic.Optic, use_positive_x_dir: bool = False
-):
+def _initialize_custom_optimization(optic: optic.Optic, optimize_for_0N: bool = False):
     """
     Initializes the optimization problem and optimizer object. The problem contains the variable to be optimized and
     merit function. The optimizer object actually performs the optimization using the problem object.
 
     Parameters:
     - optic: The optical system to be optimized.
-    - use_positive_x_dir: Whether to optimize for a ray x-direction of 0 (False) or 0.1 mm (True).
     """
     merit_history = []
 
     # Helper function is used to define and track the merit function value during optimization for plotting later
     # Needs to be inside this function to append merit_history values
-    def _track_merit(optic):
-        if use_positive_x_dir:
-            merit = compute_perp_ray_positive_dir(optic)
-        else:
-            merit = compute_perp_ray_directions(optic)
+    def _track_merit(optic, optimize_for_0N):
+        merit = compute_perp_ray_directions(optic, optimize_for_0N)
         value = merit.detach() if hasattr(merit, "detach") else merit
         value = value.cpu() if hasattr(value, "cpu") else value
         merit_history.append(float(value.item() if hasattr(value, "item") else value))
@@ -171,7 +154,10 @@ def _initialize_custom_optimization(
 
     # Register the custom merit function
     problem.add_operand(
-        "ray_directions", target=0.0, weight=1.0, input_data={"optic": optic}
+        "ray_directions",
+        target=0.0,
+        weight=1.0,
+        input_data={"optic": optic, "optimize_for_0N": optimize_for_0N},
     )
 
     # Initialize the optimizer using the defined problem
@@ -182,8 +168,8 @@ def _initialize_custom_optimization(
 
 def optimize_optical_system(
     params: InputParams = InputParams(),
-    defocus_distance: float = -10.0,
-    use_positive_x_dir: bool = False,
+    defocus_distance: float = 15.0,
+    optimize_for_0N: bool = False,
 ):
     """
     Optimize an optical system to achieve a desired ray direction.
@@ -191,14 +177,13 @@ def optimize_optical_system(
     Parameters:
     - params: The input parameters for the optical system.
     - defocus_distance: the defocus distance in mm (default is -10.0).
-    - use_positive_x_dir: whether to optimize for a ray x-direction of 0 (False) or 0.1 mm (True).
     """
     # Build the optical system with a defocus distance of -10.0 mm
     optic = create_optical_system(params=params, defocus_distance=defocus_distance)
 
     # Initialize optimization problem with custom merit function and merit value tracking
     optimizer, problem, merit_history = _initialize_custom_optimization(
-        optic, use_positive_x_dir
+        optic, optimize_for_0N
     )
 
     # Optimize the system
@@ -214,11 +199,11 @@ if __name__ == "__main__":
     params.second_lens_IOR = (
         0.3 * params.immersion_IOR
     )  # Refractive index of the medium after the lens, chosen to cause total internal reflection
-    defocus = 15.0  # Defocus distance in mm
+    defocus = -10.0  # Defocus distance in mm
 
     # Start with a defocused system and then optimize to create a collimated beam
     optimized_optic, problem, merit_history = optimize_optical_system(
-        params=params, defocus_distance=defocus, use_positive_x_dir=False
+        params=params, defocus_distance=defocus, optimize_for_0N=True
     )
 
     # Print some values
@@ -228,12 +213,12 @@ if __name__ == "__main__":
 
     plt.figure()
     plt.plot(range(1, len(merit_history) + 1), merit_history, ".-")
-    plt.xlabel("Merit evaluation")
-    plt.ylabel("Merit value")
+    plt.xlabel("Iteration (-)")
+    plt.ylabel("Merit value (-)")
     plt.title("Merit value during optimization")
     plt.grid(True)
     plt.show()
 
-    # optimized_optic.draw(
-    #     xlim=(-20, 20), ylim=(-20, 20), title="Optimized Optical System", figsize=(8, 6)
-    # )
+    optimized_optic.draw(
+        xlim=(-20, 20), ylim=(-20, 20), title="Optimized Optical System", figsize=(8, 6)
+    )
