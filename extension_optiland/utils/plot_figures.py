@@ -16,7 +16,7 @@ from params_module import InputParams
 from openwfs.utilities.patterns import coordinate_range
 from openwfs.utilities.patterns import disk, propagation
 import astropy.units as u
-import tests_wavefront as test_wf
+import wavefront_module as test_wf
 
 plt.rcParams.update({"font.size": 14})
 
@@ -80,7 +80,7 @@ def compare_phase_coverslips(
             params.defocus_factor = value
             curve_label = f"{value:.2f}"
         # Compute the phase using both the ray tracer and the angular spectrum method (ASM) and plot the difference
-        phase_setup, phase_ASM, pupil_x, _ = test_wf.OPD_abbe_lens(
+        phase_setup, phase_ASM, pupil_x, _, _ = test_wf.OPD_abbe_lens(
             params=params, num_points=num_points
         )
         if use_relative_diff:
@@ -222,7 +222,7 @@ def compare_RMSE_coverslips(
             elif vary == "defocus":
                 params.defocus_factor = value
             # Compute the phase using both the ray tracer and the angular spectrum method (ASM) and determine the RMSE of the phase difference
-            phase_setup, phase_ASM, _, _ = test_wf.OPD_abbe_lens(
+            phase_setup, phase_ASM, _, _, _ = test_wf.OPD_abbe_lens(
                 params=params, num_points=num_points
             )
             phase_difference = np.asarray(phase_setup - phase_ASM, dtype=float)
@@ -332,7 +332,7 @@ def compare_RMSE_thickness_IOR_colorplot(
             for j, thickness in enumerate(thickness_values):
                 params.coverslip_thickness = thickness
                 # Compute the phase using both the ray tracer and the angular spectrum method (ASM) and determine the RMSE of the phase difference
-                phase_setup, phase_ASM, _, _ = test_wf.OPD_abbe_lens(
+                phase_setup, phase_ASM, _, _, _ = test_wf.OPD_abbe_lens(
                     params=params, num_points=num_points
                 )
                 phase_difference = np.asarray(phase_setup - phase_ASM, dtype=float)
